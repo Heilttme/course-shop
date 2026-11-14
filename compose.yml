@@ -1,0 +1,106 @@
+name: quiet-desk
+x-app: &app
+ image: quiet-desk:local
+ restart: unless-stopped
+ read_only: true
+ tmpfs: ['/tmp:size=32m,noexec,nosuid']
+ cap_drop: [ALL]
+ security_opt: [no-new-privileges:true]
+ pids_limit: 64
+ cgroup_parent: course.slice
+ logging: {driver: local, options: {max-size: 5m, max-file: '2'}}
+services:
+ postgres:
+  image: postgres:16-alpine
+  environment:
+   POSTGRES_USER: shop
+   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+   POSTGRES_DB: shop
+  command: [postgres, -c, shared_buffers=32MB, -c, max_connections=25, -c, work_mem=2MB, -c, wal_level=replica, -c, max_wal_senders=3, -c, max_replication_slots=3, -c, max_wal_size=128MB]
+  volumes: [pgdata:/var/lib/postgresql/data]
+  networks: {data: {ipv4_address: 172.30.92.10}}
+  healthcheck: {test: [CMD-SHELL, 'pg_isready -U shop -d shop'], interval: 10s, timeout: 3s, retries: 10}
+  mem_limit: 256m
+  cpus: 0.25
+  pids_limit: 64
+  cgroup_parent: course.slice
+  restart: unless-stopped
+ redis:
+  image: redis:7-alpine
+  command: [redis-server, --maxmemory, 24mb, --maxmemory-policy, allkeys-lru, --save, '', --appendonly, 'no']
+  networks: {cache: {ipv4_address: 172.30.93.10}}
+  mem_limit: 48m
+  cpus: 0.08
+  pids_limit: 24
+  cgroup_parent: course.slice
+  restart: unless-stopped
+ rabbit:
+  image: rabbitmq:4.1-alpine
+  hostname: rabbit
+  environment:
+   RABBITMQ_DEFAULT_USER: shop
+   RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+   RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
+   RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: '+S 1:1 +A 2 +SDcpu 1 +SDio 1'
+  volumes: [rabbitdata:/var/lib/rabbitmq, './ops/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro']
+  networks: {events: {ipv4_address: 172.30.94.10}}
+  mem_limit: 320m
+  cpus: 0.18
+  pids_limit: 96
+  cgroup_parent: course.slice
+  restart: unless-stopped
+ api:
+  <<: *app
+  environment:
+   DATABASE_URL: ${DATABASE_URL}
+   REDIS_URL: ${REDIS_URL}
+   AMQP_URL: ${AMQP_URL}
+   AMQP_URLS: ${AMQP_URLS}
+   ADMIN_EMAIL: ${ADMIN_EMAIL}
+   ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+   PUBLIC_ORIGIN: ${PUBLIC_ORIGIN}
+  volumes: [documents:/documents:ro]
+  networks:
+   front: {ipv4_address: 172.30.91.20}
+   data: {ipv4_address: 172.30.92.20}
+   cache: {ipv4_address: 172.30.93.20}
+   events: {ipv4_address: 172.30.94.20}
+  depends_on: {postgres: {condition: service_healthy}, redis: {condition: service_started}, rabbit: {condition: service_started}}
+  mem_limit: 192m
+  cpus: 0.25
+ worker:
+  <<: *app
+  environment:
+   DATABASE_URL: ${WORKER_DATABASE_URL}
+   AMQP_URL: ${AMQP_URL}
+   AMQP_URLS: ${AMQP_URLS}
+  command: [python, -m, app.worker]
+  volumes: [documents:/documents]
+  networks:
+   data: {ipv4_address: 172.30.92.30}
+   events: {ipv4_address: 172.30.94.30}
+  depends_on: {api: {condition: service_started}}
+  mem_limit: 144m
+  cpus: 0.18
+ web:
+  image: nginx:1.28-alpine
+  volumes: ['./frontend:/usr/share/nginx/html:ro', './ops/web-nginx:/etc/nginx/conf.d:ro']
+  ports: ['127.0.0.1:18080:80']
+  networks: {front: {ipv4_address: 172.30.91.10}}
+  depends_on: [api]
+  mem_limit: 40m
+  cpus: 0.10
+  pids_limit: 32
+  cgroup_parent: course.slice
+  restart: unless-stopped
+networks:
+ front: {driver: bridge, ipam: {config: [{subnet: 172.30.91.0/24}]}}
+ data: {driver: bridge, ipam: {config: [{subnet: 172.30.92.0/24}]}}
+ cache: {driver: bridge, ipam: {config: [{subnet: 172.30.93.0/24}]}}
+ events: {driver: bridge, ipam: {config: [{subnet: 172.30.94.0/24}]}}
+volumes:
+ pgdata:
+ rabbitdata:
+ documents:
+  external: true
+  name: quiet-desk_documents

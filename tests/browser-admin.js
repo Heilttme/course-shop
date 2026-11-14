@@ -1,0 +1,36 @@
+async (page) => {
+  if (typeof TEST_ADMIN !== 'object') throw new Error('Provide a disposable administrator fixture through SHOP_TEST_ADMIN_FILE');
+  const evidenceDir = typeof EVIDENCE_DIR === 'string' ? EVIDENCE_DIR : './evidence';
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('https://15073.koara.live/shop/');
+  await page.locator('.header').getByRole('button', { name: 'Личный кабинет' }).click();
+  await page.getByLabel('Email', { exact: true }).fill(TEST_ADMIN.email);
+  await page.getByLabel(/^Пароль/).fill(TEST_ADMIN.password);
+  await page.getByRole('button', { name: /^Войти/ }).click();
+  await page.getByRole('heading', { name: 'Рабочий стол', exact: true }).waitFor();
+  await page.getByRole('button', { name: /Добавить товар/ }).click();
+  await page.getByLabel('Название', { exact: true }).fill('QA UI временный планер');
+  await page.getByLabel('Описание', { exact: true }).fill('Временный товар проверки интерфейса');
+  await page.getByLabel('Цена в рублях').fill('123.45');
+  await page.getByRole('button', { name: 'Сохранить товар' }).click();
+  const row = page.locator('.admin-row').filter({ hasText: 'QA UI временный планер' });
+  await row.waitFor();
+  await row.getByRole('button', { name: 'Редактировать' }).click();
+  await page.getByLabel('Цена в рублях').fill('234.56');
+  await page.getByRole('button', { name: 'Сохранить товар' }).click();
+  await row.waitFor();
+  await row.getByRole('button', { name: 'Удалить', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Удалить товар' }).click();
+  await row.waitFor({ state: 'detached' });
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: evidenceDir + '/design-v2-admin-catalog.png', fullPage: true });
+  await page.getByRole('button', { name: 'Заказы', exact: true }).click();
+  await page.locator('#admin-content .order-card').first().waitFor();
+  await page.getByRole('button', { name: 'Состояние обработки' }).click();
+  await page.getByRole('heading', { name: 'Последние события' }).waitFor();
+  await page.screenshot({ path: evidenceDir + '/design-v2-admin-ops.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error('Mobile admin overflow');
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+  return { status: 'passed', checks: ['administrator login', 'product create', 'price edit', 'product delete', 'orders', 'processing dashboard', 'mobile admin layout', 'logout'] };
+}
