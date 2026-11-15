@@ -39,12 +39,10 @@ Redis хранит только публичный каталог с TTL 30 се
 Команды выполняются от root в `/opt/quiet-desk`:
 
 ```sh
-./docker compose ps
-./docker compose logs --tail 30 api worker
+docker compose ps
+docker compose logs --tail 30 api worker
 bash ops/deploy.sh
 ```
-
-Здесь `./docker` — обёртка для отдельного Docker daemon с сокетом `/run/quiet-desk-docker.sock`. Общие Docker, VPN и Roblox не обслуживаются этим daemon.
 
 Для новой сборки:
 
@@ -52,7 +50,7 @@ bash ops/deploy.sh
 mkdir -p build-src
 cp Dockerfile requirements.txt build-src/
 cp -a app build-src/
-DOCKER_BUILDKIT=0 ./docker build --network host --cgroup-parent course.slice --memory 384m --cpu-quota 40000 -t quiet-desk:local build-src
+DOCKER_BUILDKIT=0 docker build --network host --cgroup-parent course.slice --memory 384m --cpu-quota 40000 -t quiet-desk:local build-src
 bash ops/deploy.sh
 ```
 

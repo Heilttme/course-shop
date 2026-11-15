@@ -18,7 +18,7 @@ WAF, Anti-DDoS, Prometheus/Grafana и остальные последующие 
 |---|---|---|
 | 1: выбор и описание проекта | README; магазин вещей для рабочего стола | Каталог → корзина → заказ → PDF |
 | 2.1: hello-world | `GET /shop/api/hello` | Ответ `message: hello-world`; liveness без обращения к БД |
-| 2.2: отдельные front/back/действия | `web`, `api`, `worker` | `./docker compose ps` |
+| 2.2: отдельные front/back/действия | `web`, `api`, `worker` | `docker compose ps` |
 | 2.3: процедура запуска | `compose.yml`, `ops/deploy.sh`, `ops/release.sh` | Лог фактической сборки и деплоя |
 | 2.4: БД, кэш, брокер | PostgreSQL, Redis, RabbitMQ | Список контейнеров и проверки этапа 3 |
 | 3.1: INSERT/SELECT/UPDATE/DELETE | Административный CRUD товаров, заказы | `tests/course.py`, временный товар создаётся, читается, меняется, удаляется |
@@ -55,7 +55,7 @@ DNS Docker разрешён отдельно; остальные исходящ�
 Все команды ниже выполняются по SSH из `/opt/quiet-desk`. Основной пароль администратора хранится только на VPS в `secrets/admin.txt`; его нельзя помещать в слайды, архив или запись экрана.
 
 ```sh
-./docker compose ps
+docker compose ps
 curl -fsS https://15073.koara.live/shop/api/hello
 python3 ops/colloquium.py components
 python3 ops/colloquium.py network

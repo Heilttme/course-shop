@@ -48,7 +48,7 @@ def generate():
     }
     (OUT / 'proof.json').write_text(json.dumps(proof, ensure_ascii=False, indent=2))
     proofs = {
-        'components': {'command':'./docker compose ps; curl /shop/api/hello', 'checked_at': comp['checked_at'], 'checks':{k:v for k,v in comp['checks'].items() if k.startswith('2.')}},
+        'components': {'command':'docker compose ps; curl /shop/api/hello', 'checked_at': comp['checked_at'], 'checks':{k:v for k,v in comp['checks'].items() if k.startswith('2.')}},
         'data': {'command':'python3 tests/course.py', 'checks':{k:v for k,v in comp['checks'].items() if k.startswith('3.')}, 'trace': comp['trace'], 'test_data_removed': comp['test_data_removed']},
         'network': {'command':'python3 tests/network.py','checks':network},
         'database': {'command':'python3 ops/failover-db.py', **proof['database']},
