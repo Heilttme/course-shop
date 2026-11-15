@@ -11,7 +11,7 @@ async (page) => {
   const ops=await(await response).json();
   await page.getByRole('heading',{name:'Подготовка PDF приостановлена',exact:true}).waitFor();
   if(ops.queue.status!=='ok'||ops.queue.consumers!==0)throw new Error('Test requires a real stopped consumer and available broker');
-  await page.screenshot({path:EVIDENCE_DIR+'/colloquium-worker-stopped.png'});
+  await page.screenshot({path:EVIDENCE_DIR+'/validation-worker-stopped.png'});
   await page.getByRole('button',{name:'Выйти',exact:true}).click();
   return {status:'passed',brokerAvailable:true,consumerCount:0,pausedWarningVisible:true};
 }

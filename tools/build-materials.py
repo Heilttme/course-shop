@@ -1,4 +1,4 @@
-"""Build public, secret-free defense materials from actual test artifacts."""
+"""Build public, secret-free project materials from actual test artifacts."""
 import hashlib
 import html
 import json
@@ -22,7 +22,7 @@ def code(value):
 
 
 def generate():
-    run = read('colloquium-run.json')
+    run = read('validation-run.json')
     assert run['status'] == 'passed' and len(run['phases']) == 9
     assert all(p['exit_code'] == 0 and p['protected_services_unchanged'] for p in run['phases'])
     comp = read('course-components.json')
@@ -59,10 +59,10 @@ def generate():
     }
     for name, value in proofs.items():
         (OUT / ('proof-'+name+'.html')).write_text('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Фактический прогон — '+name+'</title><link rel="stylesheet" href="deck.css"><body class="proof-page"><div class="proof-label">ТИХИЙ СТОЛ / ФАКТИЧЕСКИЙ ПРОГОН</div><h1>'+{'components':'Компоненты и запуск','data':'БД → кэш → событие → PDF','network':'Сетевые разрешения и запреты','database':'Аварийное переключение БД','broker':'Отказ исходного брокера','backup':'Резервная копия и восстановление','build':'Сборка и деплой','security':'Прикладная безопасность'}[name]+'</h1><p>Командный прогон: '+html.escape(run['started_at'])+'</p>'+code(value)+'</body></html>')
-    for src, dst in [('colloquium-store.png','store.png'),('orders-desktop.png','orders.png'),('colloquium-admin-processing.png','processing.png')]:
+    for src, dst in [('validation-store.png','store.png'),('orders-desktop.png','orders.png'),('validation-admin-processing.png','processing.png')]:
         shutil.copyfile(E / src, OUT / dst)
     slides = []
-    def slide(title, body, label='КОЛЛОКВИУМ / ТИХИЙ СТОЛ'):
+    def slide(title, body, label='ТИХИЙ СТОЛ / ПРОВЕРКИ'):
         slides.append('<section class="slide"><div class="kicker">'+label+'</div><h1>'+title+'</h1>'+body+'<footer><span>Безопасность высоконагруженных систем · 2026</span><span>'+str(len(slides)+1).zfill(2)+'</span></footer></section>')
     def shot(name):
         return '<img class="proof-shot" src="proof-'+name+'.png" alt="Снимок результатов фактического прогона: '+name+'">'
@@ -80,25 +80,25 @@ def generate():
     slide('Брокер: исходный узел выключен',cols('<ul><li>На время испытания включены три узла quorum queue.</li><li>Подтверждённое сообщение оставлено в очереди.</li><li>Исходный узел аварийно выключен.</li><li>Накопленный и новый заказы обработаны без его возврата.</li><li>После испытания дополнительные узлы выключены.</li></ul>',shot('broker')),'ЭТАП 5 / ОТКАЗОУСТОЙЧИВОСТЬ БРОКЕРА')
     slide('Резервная копия действительно восстанавливается',cols('<ul><li>Ежедневный dump PostgreSQL и архив документов.</li><li>Контрольные SHA256.</li><li>Восстановление в отдельную проверочную БД.</li><li>Проверены таблицы и последний заказ.</li></ul><p class="small">Живая БД не подменялась. Копия на том же VPS не защищает от потери всего VPS.</p>',shot('backup')),'ЭТАП 5 / BACKUP И RESTORE')
     slide('Обслуживание: цели и границы','<table><tr><th>Показатель</th><th>Цель</th><th>Обоснование</th></tr><tr><td>SLO</td><td>99,5% / месяц</td><td>Учебный магазин без платежей; цель, месячный результат не измерен</td></tr><tr><td>SLI</td><td>Успешность и p95 каталога; PDF ≤30 с</td><td>Измерение запросов и контроль задержанных документов</td></tr><tr><td>RTO переключения</td><td>≤120 с в подготовленном HA-профиле</td><td>Малая БД, локальная сеть, оператор присутствует</td></tr><tr><td>RPO дампа</td><td>≤24 ч</td><td>Ежедневный проверенный бэкап учебных данных</td></tr><tr><td>MTTR / MTBF</td><td>Не установлены</td><td>Нужна статистика инцидентов; один прогон даёт TTR</td></tr></table><p class="small">Один VPS — общая точка отказа. Обычный режим: один PostgreSQL и один RabbitMQ; непрерывная HA не заявляется.</p>','ЭТАП 5 / SLO, SLI, RTO, RPO')
-    slide('Сборка и деплой воспроизведены',cols('<ol><li>Снимок прежней версии.</li><li>Docker build с лимитами CPU/RAM.</li><li>Compose пересоздаёт только API/worker.</li><li>Проверка readiness и сетевых правил.</li><li>При неуспехе readiness — возврат прежнего образа.</li></ol><p><code>python3 ops/colloquium.py build</code></p>',shot('build')),'ПРОЦЕДУРА СБОРКИ И РАЗМЕЩЕНИЯ')
+    slide('Сборка и деплой воспроизведены',cols('<ol><li>Снимок прежней версии.</li><li>Docker build с лимитами CPU/RAM.</li><li>Compose пересоздаёт только API/worker.</li><li>Проверка readiness и сетевых правил.</li><li>При неуспехе readiness — возврат прежнего образа.</li></ol><p><code>python3 ops/validation.py build</code></p>',shot('build')),'ПРОЦЕДУРА СБОРКИ И РАЗМЕЩЕНИЯ')
     slide('Оператор видит задержки',cols('<ul><li>Доступность базы и очереди.</li><li>Число обработчиков PDF.</li><li>Задержанные документы и самое долгое ожидание.</li><li>Журнал действий и отказов доступа.</li></ul><p class="small">Дополнительных служб мониторинга для этой функции не требуется.</p>','<img class="screen-shot" src="processing.png" alt="Текущая админка обработки документов">'),'ПОЛЕЗНАЯ ФУНКЦИЯ / ДИАГНОСТИКА')
     slide('Безопасность проверяется сценариями',cols('<ul><li>Права администратора и изоляция заказов/PDF.</li><li>CSRF, подмена цены и роли, повторная отправка.</li><li>SQL-подобные строки, валидация, cookie и выход.</li><li>Ограничение входа, заголовки, закрытые файлы.</li><li>Браузерный сценарий XSS — отдельный отчёт.</li></ul><p class="small">Это ограниченные проверки защит, а не полный аудит или испытание DDoS.</p>',shot('security')),'ПРИЛОЖЕНИЕ / ПРОВЕРКИ БЕЗОПАСНОСТИ')
     rules=(E/'firewall-rules.txt').read_text()
-    (OUT/'index.html').write_text('<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Тихий стол — материалы коллоквиума</title><link rel="stylesheet" href="../fonts.css"><link rel="stylesheet" href="deck.css"></head><body><nav class="toolbar"><a href="../">← Магазин</a><a href="presentation.pdf">Скачать презентацию PDF</a><a href="project-source.zip">Исходники ZIP</a><a href="defense-guide.txt">Сценарий защиты</a></nav>'+''.join(slides)+'</body></html>')
-    (OUT/'defense-guide.txt').write_text((ROOT/'docs/DEFENSE.md').read_text())
+    (OUT/'index.html').write_text('<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Тихий стол — материалы демонстрации</title><link rel="stylesheet" href="../fonts.css"><link rel="stylesheet" href="deck.css"></head><body><nav class="toolbar"><a href="../">← Магазин</a><a href="presentation.pdf">Скачать презентацию PDF</a><a href="project-source.zip">Исходники ZIP</a><a href="defense-guide.txt">Сценарий демонстрации</a></nav>'+''.join(slides)+'</body></html>')
+    (OUT/'defense-guide.txt').write_text((ROOT/'docs/OPERATIONS.md').read_text())
     (OUT/'firewall-rules.txt').write_text(rules)
     source_files=[]
     for folder in ('app','frontend','ops','tests','tools'):
         for f in (ROOT/folder).rglob('*'):
             if not f.is_file() or '__pycache__' in f.parts or 'materials' in f.parts or f.suffix=='.pyc':continue
             source_files.append(f)
-    for name in ('README.md','SERVICE.md','compose.yml','compose.ha.yml','Dockerfile','requirements.txt','.gitignore','.dockerignore','docs/DEFENSE.md','docs/ARCHITECTURE.md','docs/security/README.md','docs/security/FINDINGS.md','docs/ASSETS.md'):
+    for name in ('README.md','SERVICE.md','compose.yml','compose.ha.yml','Dockerfile','requirements.txt','.gitignore','.dockerignore','docs/OPERATIONS.md','docs/ARCHITECTURE.md','docs/security/README.md','docs/security/FINDINGS.md','docs/ASSETS.md'):
         source_files.append(ROOT/name)
     # Published evidence is restricted to own test outcomes, never runtime data.
-    for name in ('course-components.json','colloquium-run.json','firewall-rules.txt','network.json','database-failover.json','broker-failover.json','backup-restore.json','security.json'):
+    for name in ('course-components.json','validation-run.json','firewall-rules.txt','network.json','database-failover.json','broker-failover.json','backup-restore.json','security.json'):
         source_files.append(E/name)
     manifests={str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(set(source_files))}
-    (E/'source-sha256-colloquium.json').write_text(json.dumps(manifests,indent=2))
+    (E/'source-sha256-validation.json').write_text(json.dumps(manifests,indent=2))
     with zipfile.ZipFile(OUT/'project-source.zip','w',zipfile.ZIP_DEFLATED) as z:
         for f in sorted(set(source_files)):z.write(f,arcname='course-shop/'+str(f.relative_to(ROOT)))
         z.writestr('course-shop/SHA256.json',json.dumps(manifests,indent=2))

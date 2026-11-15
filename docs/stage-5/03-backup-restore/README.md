@@ -8,7 +8,7 @@
 ssh root@147.45.216.105
 cd /opt/quiet-desk
 curl -fsS https://15073.koara.live/shop/api/health
-python3 ops/colloquium.py backup
+python3 ops/validation.py backup
 ```
 
 Скрипт создаёт dump PostgreSQL и архив PDF, считает SHA256. Затем восстанавливает dump в отдельную БД `shop_restore_verify`, проверяет таблицы и наличие последнего заказа. Проверочная БД удаляется; рабочая `shop` не заменяется.
@@ -19,7 +19,7 @@ python3 ops/colloquium.py backup
 
 ```bash
 python3 -m json.tool evidence/backup-restore.json
-python3 -m json.tool evidence/colloquium-last-run.json
+python3 -m json.tool evidence/validation-last-run.json
 ```
 
 Ожидается:
@@ -42,6 +42,6 @@ systemctl list-timers course-shop-backup.timer --no-pager
 
 Ожидается: количество проверочных БД — `0`, health — `status: ok`; таймер показывает расписание автоматического копирования. Не запускай ручное испытание одновременно с работой автоматического бэкапа: у них одинаковое имя проверочной БД.
 
-**Лог:** `evidence/colloquium-backup.log`. Сам dump и PDF не помещай в презентацию или открытый архив исходников.
+**Лог:** `evidence/validation-backup.log`. Сам dump и PDF не помещай в презентацию или открытый архив исходников.
 
 **Объяснение:** проверяется восстановление СУБД; обратное развёртывание архива PDF этим скриптом не испытывается. Ежедневная копия даёт целевой RPO до 24 часов при успешных запусках. Копия на том же VPS не защищает от потери VPS; [остальные параметры обслуживания](../../../SERVICE.md).

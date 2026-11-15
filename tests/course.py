@@ -1,4 +1,4 @@
-"""Verify the colloquium's running components, CRUD, cache and consumed order event."""
+"""Verify running components, CRUD, cache and consumed order events."""
 import datetime
 import json
 import pathlib

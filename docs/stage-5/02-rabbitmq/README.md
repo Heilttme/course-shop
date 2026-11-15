@@ -8,7 +8,7 @@
 ssh root@147.45.216.105
 cd /opt/quiet-desk
 curl -fsS https://15073.koara.live/shop/api/health
-python3 ops/colloquium.py broker
+python3 ops/validation.py broker
 ```
 
 Скрипт временно поднимает `rabbit2` и `rabbit3`, добавляет их в quorum queue. Останавливает worker, создаёт заказ и дожидается подтверждённой публикации. Затем аварийно выключает исходный `rabbit`, запускает worker и проверяет PDF для накопленного и нового заказа.
@@ -29,7 +29,7 @@ for key in (
 ):
     print(f'{key}: {r[key]}')
 PY
-python3 -m json.tool evidence/colloquium-last-run.json
+python3 -m json.tool evidence/validation-last-run.json
 ```
 
 Первые три значения должны быть `True`. Последнее — время восстановления и подготовки двух PDF, без подготовки кластера и его уборки. Готовый PDF только после возврата исходного узла не доказывает отказоустойчивость.
@@ -44,7 +44,7 @@ curl -fsS https://15073.koara.live/shop/api/health
 
 Ожидается: основные шесть контейнеров работают, у `rabbit2` и `rabbit3` — `false`, health — `status: ok`. В админке «Состояние обработки» очередь доступна и есть хотя бы один обработчик PDF.
 
-**Лог:** `evidence/colloquium-broker.log`. Из второго SSH-терминала: `tail -f /opt/quiet-desk/evidence/colloquium-broker.log`.
+**Лог:** `evidence/validation-broker.log`. Из второго SSH-терминала: `tail -f /opt/quiet-desk/evidence/validation-broker.log`.
 
 **При ошибке:** проверь лог и состояние контейнеров. Наличие JSON само по себе не означает успех: скрипт записывает его и при выполнении завершающей уборки после ошибки.
 

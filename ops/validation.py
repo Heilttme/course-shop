@@ -39,18 +39,18 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('phases', nargs='+', choices=PHASES)
     args = p.parse_args()
-    lock = (ROOT / 'evidence/colloquium.lock').open('w')
+    lock = (ROOT / 'evidence/validation.lock').open('w')
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     baseline = state()
     report = {'started_at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'phases': []}
-    name = 'colloquium-run.json' if args.phases == list(PHASES) else 'colloquium-last-run.json'
+    name = 'validation-run.json' if args.phases == list(PHASES) else 'validation-last-run.json'
     dest = ROOT / 'evidence' / name
     for phase in args.phases:
         gate(baseline)
         command = PHASES[phase]
         print('Starting:', phase, flush=True)
         started = time.monotonic()
-        path = ROOT / f'evidence/colloquium-{phase}.log'
+        path = ROOT / f'evidence/validation-{phase}.log'
         with path.open('w') as log:
             log.write('$ ' + ' '.join(command) + '\n')
             log.flush()

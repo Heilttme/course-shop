@@ -45,12 +45,12 @@ const server = http.createServer((req, res) => {
     const compact=await page.locator('.slide.compact').evaluateAll(xs=>xs.map(x=>[...x.parentNode.querySelectorAll('.slide')].indexOf(x)+1));
     const index=path.join(out,'index.html');
     if(compact.length){let n=0;fs.writeFileSync(index,fs.readFileSync(index,'utf8').replace(/<section class="slide">/g,()=>`<section class="slide${compact.includes(++n)?' compact':''}">`));}
-    await page.locator('.slide').first().screenshot({path:path.join(evidence,'colloquium-presentation-cover.png')});
+    await page.locator('.slide').first().screenshot({path:path.join(evidence,'validation-presentation-cover.png')});
     const count=await page.locator('.slide').count();
     const broken=await page.locator('img').evaluateAll(xs=>xs.filter(i=>!i.naturalWidth).map(i=>i.src));
     if(failures.length||broken.length)throw new Error(JSON.stringify({failures,broken}));
     const result={status:'passed',slides:count,brokenImages:broken,failedResources:failures,overflow:[],compactSlides:compact};
-    fs.writeFileSync(path.join(evidence,'colloquium-materials.json'),JSON.stringify(result,null,2));
+    fs.writeFileSync(path.join(evidence,'validation-materials.json'),JSON.stringify(result,null,2));
     console.log(JSON.stringify(result));
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

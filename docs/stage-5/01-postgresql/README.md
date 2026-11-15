@@ -8,7 +8,7 @@
 ssh root@147.45.216.105
 cd /opt/quiet-desk
 curl -fsS https://15073.koara.live/shop/api/health
-python3 ops/colloquium.py database
+python3 ops/validation.py database
 ```
 
 Скрипт сам готовит актуальную реплику, останавливает запись и ждёт применения WAL. Затем завершает primary через SIGKILL, повышает standby, переключает API/worker и создаёт тестовый заказ с PDF. В конце переносит новые данные обратно, сохраняет прежнюю БД под отдельным именем и выключает standby.
@@ -17,7 +17,7 @@ python3 ops/colloquium.py database
 
 ```bash
 python3 -m json.tool evidence/database-failover.json
-python3 -m json.tool evidence/colloquium-last-run.json
+python3 -m json.tool evidence/validation-last-run.json
 ```
 
 В результате сценария ожидаются:
@@ -39,7 +39,7 @@ curl -fsS https://15073.koara.live/shop/api/health
 
 Ожидается: основные шесть контейнеров работают, PostgreSQL возвращает `f`, standby — `false`, health — `status: ok`.
 
-**Лог:** `evidence/colloquium-database.log`. Смотреть из второго SSH-терминала: `tail -f /opt/quiet-desk/evidence/colloquium-database.log`.
+**Лог:** `evidence/validation-database.log`. Смотреть из второго SSH-терминала: `tail -f /opt/quiet-desk/evidence/validation-database.log`.
 
 **При ошибке:** сохрани лог и проверь `evidence/database-failover-incomplete.json`. Не запускай повторно и не меняй `.env` вслепую: актуальные данные могут находиться на standby.
 
