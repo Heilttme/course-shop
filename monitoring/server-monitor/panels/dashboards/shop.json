@@ -2,7 +2,7 @@
   "uid": "quiet-desk",
   "title": "Тихий стол · Инфраструктура",
   "schemaVersion": 39,
-  "version": 4,
+  "version": 5,
   "timezone": "browser",
   "refresh": "30s",
   "time": {
@@ -671,12 +671,126 @@
     },
     {
       "id": 11,
+      "title": "HAProxy · доступность копий API",
+      "description": "1 — копия принимает трафик, 0 — исключена из балансировки.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quiet-desk-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "haproxy_server_status{proxy=\"shop_api\",state=\"UP\"}",
+          "legendFormat": "{{server}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "quiet-desk-prom"
+          },
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "title": "HAProxy · запросы по копиям API",
+      "description": "Число HTTP-ответов в секунду от каждой копии API.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quiet-desk-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (server) (rate(haproxy_server_http_responses_total{proxy=\"shop_api\"}[2m]))",
+          "legendFormat": "{{server}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "quiet-desk-prom"
+          },
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "Нет данных",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 13,
       "title": "Ошибки сбора метрик",
       "description": "1 — ошибка сбора, 0 — цель доступна.",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 36,
         "w": 12,
         "h": 8
       },
@@ -727,13 +841,13 @@
       }
     },
     {
-      "id": 12,
+      "id": 14,
       "title": "История оповещений",
       "description": "История срабатываний за выбранный период. В Alertmanager видны только текущие события.",
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 28,
+        "y": 36,
         "w": 12,
         "h": 8
       },
