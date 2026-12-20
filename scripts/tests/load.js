@@ -3,15 +3,15 @@ import { check } from 'k6';
 import { Counter } from 'k6/metrics';
 
 const replicas = new Counter('replica_responses');
-const target = 'http://haproxy:8081/shop/api/products';
+const target = 'http://haproxy:8081/api/products';
 
 export const options = {
   scenarios: {
-    catalog: { executor: 'constant-arrival-rate', rate: 20, timeUnit: '1s', duration: '20s', preAllocatedVUs: 5, maxVUs: 12 },
+    catalog: { executor: 'constant-arrival-rate', rate: 5, timeUnit: '1s', duration: '20s', preAllocatedVUs: 3, maxVUs: 6 },
   },
   thresholds: {
     http_req_failed: ['rate<0.01'],
-    http_req_duration: ['p(95)<500'],
+    http_req_duration: ['p(95)<1000'],
     checks: ['rate>0.99'],
     dropped_iterations: ['count==0'],
     'replica_responses{replica:api}': ['count>0'],

@@ -21,11 +21,11 @@ class EdgeShopTest(unittest.TestCase):
         self.assertIn('zone=quiet_desk_static burst=40', result)
         self.assertEqual(edge.without_shop_routes(result), edge.without_shop_routes(source))
 
-    def test_monitoring_routes_require_shop_admin(self):
+    def test_monitoring_routes_require_monitor_role(self):
         result = edge.configured_source('server {\n' + LEGACY + ARCHIVE + '}\n')
         check = result.split('location = /shop/_monitor_auth {')[1].split('}')[0]
         self.assertIn('internal;', check)
-        self.assertIn('/api/admin/users?', check)
+        self.assertIn('/api/monitor/access', check)
         for panel in ('grafana', 'prometheus', 'alertmanager', 'kibana'):
             route = result.split(f'location ^~ /shop/monitor/{panel}/ {{')[1].split('\n    }')[0]
             self.assertIn('auth_request /shop/_monitor_auth;', route)

@@ -9,7 +9,7 @@
 | 1: выбор и описание проекта | README; магазин вещей для рабочего стола | Каталог → корзина → заказ → PDF |
 | 2.1: hello-world | `GET /shop/api/hello` | Ответ `message: hello-world`; liveness без обращения к БД |
 | 2.2: отдельные front/back/действия | `web`, `api`, `worker` | `docker compose ps` |
-| 2.3: процедура запуска | `compose.yml`, `scripts/deploy.sh`, `scripts/release.sh` | Лог фактической сборки и деплоя |
+| 2.3: процедура запуска | `compose.yml`, `docker compose build`, `docker compose up -d` | Лог фактической сборки и деплоя |
 | 2.4: БД, кэш, брокер | PostgreSQL, Redis, RabbitMQ | Список контейнеров и проверки этапа 3 |
 | 3.1: INSERT/SELECT/UPDATE/DELETE | Административный CRUD товаров, заказы | `scripts/tests/course.py`, временный товар создаётся, читается, меняется, удаляется |
 | 3.2: SQL-файл | `db/schema.sql` | Таблицы users, products, orders, order_items, outbox, sessions, audit |
@@ -20,7 +20,7 @@
 | 4.3: все разрешения и запреты | `evidence/firewall-rules.txt` | Снимок фактического `iptables -S` для web/API/worker |
 | 4.4: разрешённое проходит, запрещённое нет | `scripts/tests/network.py` | web→API проходит; web→БД и worker→Redis запрещены |
 | 4.5: запрет легитимного соединения вызывает ошибку | Временный REJECT API→БД | Реальная ошибка socket в JSON; finally возвращает правила; соединение снова работает |
-| 5.1: авария primary и standby | `scripts/failover-db.py` | SIGKILL primary; promotion; заказ/PDF на standby; возврат с сохранением нового заказа |
+| 5.1: авария primary и standby | `scripts/tests/failover-db.py` | SIGKILL primary; promotion; заказ/PDF на standby; возврат с сохранением нового заказа |
 | 5.2: авария брокера | `scripts/failover-broker.py` | Исходный узел выключен; подтверждённое и новое сообщение обрабатываются двумя оставшимися узлами |
 | 5.3: backup/restore | `scripts/backup.py` | Восстановление в отдельную проверочную БД; последний заказ найден |
 | 5: параметры обслуживания и обоснование | `docs/SERVICE.md` | SLO/SLI/RTO/RPO, измерения восстановления, цели MTTR/MTBF |

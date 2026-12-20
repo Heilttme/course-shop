@@ -1,4 +1,4 @@
-"""Read the shop's six Docker log streams without changing the running containers."""
+"""Read the shop's Docker log streams without changing the running containers."""
 import datetime as dt
 import json
 import os
@@ -13,7 +13,7 @@ import time
 from urllib.request import Request, urlopen
 
 SOCKET = '/run/quiet-desk-docker.sock'
-SERVICES = ('web', 'api', 'worker', 'postgres', 'redis', 'rabbit')
+SERVICES = ('web', 'api', 'api2', 'worker', 'postgres', 'standby', 'etcd', 'redis', 'rabbit', 'haproxy')
 DB = sqlite3.connect('journal.db', timeout=10)
 DB.executescript('''
 PRAGMA journal_mode=WAL;

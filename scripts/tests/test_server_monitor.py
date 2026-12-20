@@ -43,13 +43,13 @@ class DockerLogsTest(unittest.TestCase):
     def test_broken_source_does_not_block_others(self):
         self.conn.getresponse.side_effect = [
             response(b'', 404), response(frame(1, self.stamp + ' healthy')),
-            response(frame(1, self.stamp + ' incomplete')[:-2]),
-            response(b''), response(b''), response(b'')]
+            response(b''), response(frame(1, self.stamp + ' incomplete')[:-2]),
+            *[response(b'') for _ in range(len(monitor.SERVICES)-4)]]
         with patch.object(monitor, 'DockerConnection', return_value=self.conn):
             self.assertEqual(monitor.collect_all(), ['web', 'worker'])
         self.assertEqual(monitor.DB.execute('SELECT component, message FROM events').fetchall(),
                          [('api', 'healthy')])
-        self.assertEqual(self.conn.request.call_count, 6)
+        self.assertEqual(self.conn.request.call_count, len(monitor.SERVICES))
         self.assertIn('tail=100', self.conn.request.call_args.args[1])
 
     def test_limits_frame_before_allocating(self):

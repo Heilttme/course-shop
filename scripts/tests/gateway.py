@@ -1,0 +1,32 @@
+"""Check VPS gateway policies, including the ten-request rolling window."""
+import json
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+BASE = 'https://15073.koara.live/shop/api'
+
+
+def http(path, method='GET', data=None, headers=None):
+    try:
+        return urlopen(Request(BASE + path, data=data, method=method, headers=headers or {}), timeout=10).status
+    except HTTPError as exc:
+        return exc.code
+
+
+def _metrics_blocked():
+    try:
+        urlopen('https://15073.koara.live/shop/metrics', timeout=10)
+    except HTTPError as exc:
+        return exc.code == 403
+    return False
+
+
+checks = {
+    'forbidden_method': http('/hello', 'PATCH') == 405,
+    'invalid_media': http('/auth/login', 'POST', b'x', {'Content-Type': 'text/plain'}) == 415,
+    'external_metrics_acl': _metrics_blocked(),
+}
+statuses = [http('/hello') for _ in range(11)]
+checks['rate_limit'] = statuses[:10] == [200] * 10 and statuses[-1] == 429
+print(json.dumps(checks, indent=2))
+assert all(checks.values()), checks

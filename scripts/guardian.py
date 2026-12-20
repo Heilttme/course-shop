@@ -55,7 +55,7 @@ while True:
    subprocess.run(['systemctl','stop','course-docker'],check=False)
    break
   docker=str(ROOT/'docker')
-  probe=subprocess.run([docker,'inspect','-f','{{.Name}} {{.State.Pid}}','quiet-desk-api-1','quiet-desk-worker-1','quiet-desk-web-1'],capture_output=True,text=True,timeout=8)
+  probe=subprocess.run([docker,'inspect','-f','{{.Name}} {{.State.Pid}}','quiet-desk-api-1','quiet-desk-api2-1','quiet-desk-worker-1','quiet-desk-web-1','quiet-desk-haproxy-1'],capture_output=True,text=True,timeout=8)
   if probe.returncode==0 and probe.stdout!=last_pids:
    subprocess.run(['bash',str(ROOT/'scripts/firewall.sh')],check=True,stdout=subprocess.DEVNULL,timeout=15)
    last_pids=probe.stdout

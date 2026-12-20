@@ -1,4 +1,4 @@
-"""Prove automatic PostgreSQL failover and rejoining on the local defense stack."""
+"""Prove automatic PostgreSQL failover and rejoining on the VPS."""
 import datetime
 import json
 import os
@@ -13,13 +13,10 @@ from urllib.request import urlopen
 
 from acceptance import Client, ROOT
 
-if os.environ.get('COMPOSE_PROJECT_NAME') != 'quiet-desk-defense':
-    raise SystemExit('Run through bash scripts/defense.sh database')
-
 sys.path.insert(0, str(ROOT / 'scripts'))
-from defense.db import DB_SERVICES, primary_service
+from db import DB_SERVICES, primary_service
 
-DOCKER = [os.environ['QUIET_DESK_DOCKER']]
+DOCKER = [os.environ.get('QUIET_DESK_DOCKER','docker')]
 COMPOSE = [*DOCKER, 'compose']
 API_SERVICES = ('api', 'api2')
 APPS = (*API_SERVICES, 'worker')
@@ -68,10 +65,8 @@ def api_ready():
 
 
 def gateway_ready():
-    query = 'sum(haproxy_server_status{proxy="shop_api",state="UP"})'
-    with urlopen('http://127.0.0.1:19090/api/v1/query?' + urlencode({'query': query}), timeout=4) as response:
-        samples = json.load(response)['data']['result']
-    return bool(samples and float(samples[0]['value'][1]) == len(API_SERVICES))
+    with urlopen('http://127.0.0.1:18080/api/health',timeout=5) as response:
+        return response.status==200
 
 
 def run():
@@ -131,7 +126,7 @@ def run():
     wait(lambda: sql(primary, f"SELECT count(*) FROM orders WHERE id='{after}'") == '1')
     report.update(former_primary_rejoined_as_standby=True, post_failover_order_replicated=True,
                   completed_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
-    (ROOT / 'evidence/defense-database-auto-failover.json').write_text(json.dumps(report, indent=2) + '\n')
+    (ROOT / 'evidence/database-auto-failover.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2))
 
 

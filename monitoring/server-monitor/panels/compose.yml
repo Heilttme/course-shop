@@ -23,7 +23,7 @@ services:
     ports: ['127.0.0.1:19090:9090']
     mem_limit: 192m
     environment: {GOMEMLIMIT: 130MiB, GOMAXPROCS: '1'}
-    networks: [default, front]
+    networks: [default, front, data, events, coordination]
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./rules.yml:/etc/prometheus/rules.yml:ro
@@ -66,10 +66,52 @@ services:
       - ./provisioning:/etc/grafana/provisioning:ro
       - ./dashboards:/var/lib/grafana/dashboards:ro
       - grafdata:/var/lib/grafana
+  postgres-exporter: &postgres-exporter
+    <<: *base
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    mem_limit: 48m
+    cpus: 0.06
+    environment:
+      DATA_SOURCE_URI: postgres:5432/shop?sslmode=disable
+      DATA_SOURCE_USER: shop_monitor
+      DATA_SOURCE_PASS: ${METRICS_DB_PASSWORD:?}
+    networks: [default, data]
+  standby-exporter:
+    <<: *postgres-exporter
+    environment:
+      DATA_SOURCE_URI: standby:5432/shop?sslmode=disable
+      DATA_SOURCE_USER: shop_monitor
+      DATA_SOURCE_PASS: ${METRICS_DB_PASSWORD:?}
+  redis-exporter:
+    <<: *base
+    image: oliver006/redis_exporter:v1.76.0
+    environment: {REDIS_ADDR: 'redis://redis:6379'}
+    mem_limit: 48m
+    cpus: 0.06
+    networks: [default, cache]
+  nginx-exporter:
+    <<: *base
+    image: nginx/nginx-prometheus-exporter:1.4.2
+    command: ['--nginx.scrape-uri=http://web:8082/stub_status']
+    mem_limit: 48m
+    cpus: 0.06
+    networks: [default, front]
+  node-exporter:
+    <<: *base
+    image: prom/node-exporter:v1.9.1
+    command: [--path.procfs=/host/proc, --path.sysfs=/host/sys]
+    volumes: [/proc:/host/proc:ro, /sys:/host/sys:ro]
+    mem_limit: 48m
+    cpus: 0.06
+
 networks:
   front:
     external: true
     name: quiet-desk_front
+  data: {external: true, name: quiet-desk_data}
+  cache: {external: true, name: quiet-desk_cache}
+  events: {external: true, name: quiet-desk_events}
+  coordination: {external: true, name: quiet-desk_coordination}
   default:
     ipam:
       config: [{subnet: 172.30.100.0/24}]

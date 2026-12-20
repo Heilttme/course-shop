@@ -9,7 +9,7 @@ alerting:
       static_configs: [{targets: ['alertmanager:9093']}]
 scrape_configs:
   - job_name: api
-    static_configs: [{targets: ['172.30.91.20:8000']}]
+    static_configs: [{targets: ['172.30.91.20:8000', '172.30.91.21:8000']}]
   - job_name: prometheus
     metrics_path: /shop/monitor/prometheus/metrics
     static_configs: [{targets: ['localhost:9090']}]
@@ -18,3 +18,20 @@ scrape_configs:
     static_configs: [{targets: ['alertmanager:9093']}]
   - job_name: grafana
     static_configs: [{targets: ['grafana:3000']}]
+
+  - job_name: worker
+    static_configs: [{targets: ['worker:9101']}]
+  - job_name: haproxy
+    static_configs: [{targets: ['172.30.91.11:8404']}]
+  - job_name: postgres
+    static_configs: [{targets: ['postgres-exporter:9187', 'standby-exporter:9187']}]
+  - job_name: rabbitmq
+    static_configs: [{targets: ['rabbit:15692']}]
+  - job_name: redis
+    static_configs: [{targets: ['redis-exporter:9121']}]
+  - job_name: nginx
+    static_configs: [{targets: ['nginx-exporter:9113']}]
+  - job_name: etcd
+    static_configs: [{targets: ['etcd:2379']}]
+  - job_name: node
+    static_configs: [{targets: ['node-exporter:9100']}]

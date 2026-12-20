@@ -1,8 +1,15 @@
 CREATE TABLE IF NOT EXISTS users (
  id BIGSERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
- password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'customer' CHECK(role IN ('customer','admin')),
+ password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'customer' CONSTRAINT users_role_v2_check CHECK(role IN ('customer','admin','monitor')),
  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+DO $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='users'::regclass AND conname='users_role_check') THEN
+  ALTER TABLE users DROP CONSTRAINT users_role_check,
+   ADD CONSTRAINT users_role_v2_check CHECK(role IN ('customer','admin','monitor'));
+ END IF;
+END $$;
 CREATE TABLE IF NOT EXISTS sessions (
  token_hash TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  expires_at TIMESTAMPTZ NOT NULL

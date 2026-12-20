@@ -5,12 +5,13 @@ install -d -m 0700 secrets
 python3 - <<'PY'
 import secrets,pathlib
 p=pathlib.Path('.env')
-if not p.exists():
- db=secrets.token_hex(20);mq=secrets.token_hex(20);admin=secrets.token_urlsafe(18)
- env={'POSTGRES_USER':'shop','POSTGRES_PASSWORD':db,'POSTGRES_DB':'shop','RABBITMQ_DEFAULT_USER':'shop','RABBITMQ_DEFAULT_PASS':mq,'DATABASE_URL':f'postgresql://shop:{db}@postgres:5432/shop','REDIS_URL':'redis://redis:6379/0','AMQP_URL':f'amqp://shop:{mq}@rabbit:5672/%2F','ADMIN_EMAIL':'admin@quietdesk.local','ADMIN_PASSWORD':admin,'PUBLIC_ORIGIN':'https://15073.koara.live'}
- p.write_text('\n'.join(f'{k}={v}' for k,v in env.items())+'\n');p.chmod(0o600)
- pathlib.Path('secrets/admin.txt').write_text('Email: '+env['ADMIN_EMAIL']+'\nPassword: '+admin+'\n')
- pathlib.Path('secrets/admin.txt').chmod(0o600)
+env=dict(line.split('=',1) for line in p.read_text().splitlines() if '=' in line) if p.exists() else {}
+for key in ('POSTGRES_PASSWORD','API_DB_PASSWORD','WORKER_DB_PASSWORD','METRICS_DB_PASSWORD','PG_REPLICATION_PASSWORD','RABBITMQ_DEFAULT_PASS','RABBITMQ_ERLANG_COOKIE','ADMIN_PASSWORD'):
+    env.setdefault(key,secrets.token_hex(24))
+env.setdefault('ADMIN_EMAIL','admin@quietdesk.local')
+env.setdefault('PUBLIC_ORIGIN','https://15073.koara.live')
+p.write_text(''.join(f'{k}={v}\n' for k,v in env.items()));p.chmod(0o600)
+
 PY
 install -d /opt/quiet-desk/cli-plugins
 if [ ! -f cli-plugins/docker-compose ]; then
@@ -21,6 +22,7 @@ cat > /opt/quiet-desk/docker <<'WRAP'
 #!/bin/sh
 export DOCKER_HOST=unix:///run/quiet-desk-docker.sock
 export DOCKER_CONFIG=/opt/quiet-desk
+export DOCKER_BUILDKIT=${DOCKER_BUILDKIT:-0}
 exec /opt/quiet-desk/bin/docker "$@"
 WRAP
 chmod +x docker
@@ -41,10 +43,5 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now course-guardian
 ./docker compose version
-for image in postgres:16-alpine redis:7-alpine rabbitmq:4.1-alpine nginx:1.28-alpine python:3.12-slim; do
- ./docker pull "$image"
-done
-mkdir -p build-src
-cp backend/Dockerfile backend/requirements.txt build-src/
-cp -a backend/app build-src/
-DOCKER_BUILDKIT=0 ./docker build --network host --cgroup-parent course.slice --memory 384m --cpu-quota 40000 -t quiet-desk:local build-src
+./docker volume create quiet-desk_documents
+./docker run --rm --network none --memory 32m --pids-limit 24 --cgroup-parent course.slice -v quiet-desk_documents:/documents --entrypoint sh nginx:1.28-alpine -c 'chown 10001:10001 /documents; chmod 750 /documents'

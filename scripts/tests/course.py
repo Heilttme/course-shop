@@ -11,14 +11,12 @@ import uuid
 from acceptance import Client, ENV_FILE, ROOT
 
 D = [os.environ.get('QUIET_DESK_DOCKER', str(ROOT / 'docker')), 'compose']
-EVIDENCE = 'defense-' if os.environ.get('COMPOSE_PROJECT_NAME') == 'quiet-desk-defense' else ''
-if EVIDENCE:
-    sys.path.insert(0, str(ROOT / 'scripts'))
-    from defense.db import primary_service
+sys.path.insert(0, str(ROOT / 'scripts'))
+from db import primary_service
 
 
 def sql(query):
-    service = primary_service(D) if EVIDENCE else 'postgres'
+    service = primary_service(D)
     return subprocess.check_output(D + ['exec', '-T', service, 'psql', '-U', 'shop', '-d', 'shop', '-At', '-c', query], cwd=ROOT, text=True).strip()
 
 
@@ -84,7 +82,7 @@ def run():
         if oid:
             subprocess.run(D + ['exec', '-T', 'worker', 'python', '-c', f"from pathlib import Path;Path('/documents/{oid}.pdf').unlink(missing_ok=True)"], cwd=ROOT, check=True)
         result['test_data_removed'] = True
-        (ROOT / 'evidence' / (EVIDENCE + 'course-components.json')).write_text(json.dumps(result, ensure_ascii=False, indent=2))
+        (ROOT / 'evidence' / 'course-components.json').write_text(json.dumps(result, ensure_ascii=False, indent=2))
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

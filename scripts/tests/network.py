@@ -14,11 +14,13 @@ def tcp(service,host,port):
 
 checks=[]
 rules=[]
-for service in ['web','api','worker']:
+for service in ['web','haproxy','api','api2','worker']:
  rules.append('### '+service+'\n'+subprocess.check_output(['nsenter','-t',pid(service),'-n','--','iptables','-S'],text=True))
 (ROOT/'evidence/firewall-rules.txt').write_text('\n'.join(rules))
 try:
- assert tcp('web','172.30.91.20',8000)
+ assert tcp('web','172.30.91.11',8080)
+ assert tcp('haproxy','172.30.91.20',8000)
+ assert tcp('haproxy','172.30.91.21',8000)
  checks.append({'case':'frontend_to_api','allowed':True})
  assert not tcp('web','172.30.92.10',5432)
  checks.append({'case':'frontend_to_database','blocked':True})

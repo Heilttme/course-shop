@@ -1,7 +1,0 @@
-apiVersion: 1
-providers:
-  - name: Quiet Desk
-    folder: Quiet Desk
-    type: file
-    options:
-      path: /var/lib/grafana/dashboards

@@ -128,6 +128,19 @@ def admin(user=Depends(current_user)):
     return user
 
 
+def order_user(user=Depends(current_user)):
+    if user['role'] not in ('customer', 'admin'):
+        raise HTTPException(403, 'Заказы недоступны для этой роли')
+    return user
+
+
+@app.get('/api/monitor/access', status_code=204)
+def monitor_access(user=Depends(current_user)):
+    if user['role'] != 'monitor':
+        raise HTTPException(403, 'Требуется роль мониторинга')
+    return Response(status_code=204)
+
+
 def set_session(response, conn, uid):
     token = secrets.token_urlsafe(32)
     conn.execute('DELETE FROM sessions WHERE expires_at<now()')
@@ -339,7 +352,7 @@ class Order(BaseModel):
 
 
 @app.post('/api/orders', status_code=201)
-def create_order(body: Order, user=Depends(current_user)):
+def create_order(body: Order, user=Depends(order_user)):
     ids = [i.product_id for i in body.items]
     if len(set(ids)) != len(ids) or sum(i.quantity for i in body.items) > 50:
         raise HTTPException(422, 'Допускается до 50 единиц без повторяющихся позиций')
@@ -380,7 +393,7 @@ def get_order(conn, oid, user):
 
 
 @app.get('/api/orders')
-def orders(user=Depends(current_user)):
+def orders(user=Depends(order_user)):
     with pool.connection() as conn:
         rows = conn.execute('SELECT * FROM orders WHERE user_id=%s ORDER BY created_at DESC LIMIT 100', (user['id'],)).fetchall()
         for row in rows:
@@ -389,7 +402,7 @@ def orders(user=Depends(current_user)):
 
 
 @app.get('/api/orders/{oid}')
-def order(oid: uuid.UUID, user=Depends(current_user)):
+def order(oid: uuid.UUID, user=Depends(order_user)):
     with pool.connection() as conn:
         row = get_order(conn, oid, user)
         row['items'] = conn.execute('SELECT name,quantity,price_cents FROM order_items WHERE order_id=%s ORDER BY id', (oid,)).fetchall()
@@ -397,7 +410,7 @@ def order(oid: uuid.UUID, user=Depends(current_user)):
 
 
 @app.get('/api/orders/{oid}/document')
-def document(oid: uuid.UUID, user=Depends(current_user)):
+def document(oid: uuid.UUID, user=Depends(order_user)):
     with pool.connection() as conn:
         row = get_order(conn, oid, user)
     if row['status'] != 'document_ready':
@@ -422,7 +435,7 @@ def admin_users(after: int = 0, user=Depends(admin)):
 
 
 class RoleChange(BaseModel):
-    role: Literal['customer', 'admin']
+    role: Literal['customer', 'admin', 'monitor']
 
 
 @app.put('/api/admin/users/{uid}/role')

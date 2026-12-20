@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 ENV = dict(line.split('=', 1) for line in Path('monitor.env').read_text().splitlines() if '=' in line)
-REQUIRED = {'api','web','worker','rabbit','redis','postgres','alerts'}
+REQUIRED = {'api','api2','web','worker','rabbit','redis','postgres','standby','etcd','haproxy','alerts'}
 
 
 def api(name, path, payload=None, method=None):

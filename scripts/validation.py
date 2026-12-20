@@ -11,11 +11,11 @@ import time
 ROOT = pathlib.Path('/opt/quiet-desk')
 UNITS = ['candy-replay-archive', 'nginx', 'openvpn-server@server', 'openvpn-relay85', 'openvpn-relay94']
 PHASES = {
-    'build': ['bash', 'scripts/release.sh'],
+    'build': ['docker', 'compose', 'build'],
     'components': ['python3', 'scripts/tests/course.py'],
     'network': ['python3', 'scripts/tests/network.py'],
     'resilience': ['python3', 'scripts/tests/resilience.py'],
-    'database': ['python3', 'scripts/failover-db.py'],
+    'database': ['python3', 'scripts/tests/failover-db.py'],
     'broker': ['python3', 'scripts/failover-broker.py'],
     'backup': ['python3', 'scripts/backup.py'],
     'acceptance': ['python3', 'scripts/tests/acceptance.py'],

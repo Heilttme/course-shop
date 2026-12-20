@@ -10,24 +10,16 @@ import time
 import uuid
 
 ROOT=pathlib.Path(os.environ.get('QUIET_DESK_ROOT','/opt/quiet-desk'));os.chdir(ROOT)
-PROJECT=os.environ.get('COMPOSE_PROJECT_NAME','quiet-desk')
-DEFENSE=PROJECT=='quiet-desk-defense'
+PROJECT='quiet-desk'
 DOCKER=os.environ.get('QUIET_DESK_DOCKER',str(ROOT/'docker'))
-FILES=['-f','compose.yml','-f','compose.ha.yml']
-if DEFENSE:
- FILES+=['-f','compose.defense.yml']
-APPS=['api','api2','worker'] if DEFENSE else ['api','worker']
-FIREWALL=['bash','scripts/defense.sh','firewall'] if DEFENSE else ['bash','scripts/firewall.sh']
-EVIDENCE='defense-' if DEFENSE else ''
+APPS=['api','api2','worker']
+FIREWALL=['bash','scripts/firewall.sh']
 sys.path.insert(0,str(ROOT/'scripts/tests'))
 from acceptance import Client
-D=[DOCKER,'compose',*FILES,'--profile','ha']
+from db import primary_service
+D=[DOCKER,'compose','--profile','ha']
 result={};joined=[];members=[]
-if DEFENSE:
- from defense.db import primary_service
- database_service=primary_service(D)
-else:
- database_service='postgres'
+database_service=primary_service(D)
 
 def run(*args,**kw):return subprocess.run(D+list(args),check=True,timeout=180,**kw)
 def ctl(service,tool,*args):
@@ -101,5 +93,5 @@ finally:
  run('up','-d','--no-deps','worker')
  subprocess.run(FIREWALL,check=True)
  result['final_single_node_queue']=ctl('rabbit','rabbitmq-queues','quorum_status','shop.documents')
- (ROOT/'evidence'/(EVIDENCE+'broker-failover.json')).write_text(json.dumps(result,indent=2))
+ (ROOT/'evidence'/'broker-failover.json').write_text(json.dumps(result,indent=2))
 print(json.dumps(result,indent=2))

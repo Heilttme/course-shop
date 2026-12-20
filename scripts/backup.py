@@ -9,16 +9,12 @@ import subprocess
 
 ROOT=pathlib.Path(os.environ.get('QUIET_DESK_ROOT','/opt/quiet-desk'))
 DOCKER=os.environ.get('QUIET_DESK_DOCKER',str(ROOT/'docker'))
-PROJECT=os.environ.get('COMPOSE_PROJECT_NAME','quiet-desk')
-BACKUP_CGROUP=[] if PROJECT=='quiet-desk-defense' else ['--cgroup-parent','course.slice']
-EVIDENCE='defense-' if PROJECT=='quiet-desk-defense' else ''
+PROJECT='quiet-desk'
+BACKUP_CGROUP=['--cgroup-parent','course.slice']
 os.chdir(ROOT)
 os.umask(0o077)
-if PROJECT=='quiet-desk-defense':
- from defense.db import primary_service
- service=primary_service([DOCKER,'compose'])
-else:
- service='postgres'
+from db import primary_service
+service=primary_service([DOCKER,'compose'])
 D=[DOCKER,'compose','exec','-T',service]
 
 def sql(query,db='shop'):
@@ -26,7 +22,7 @@ def sql(query,db='shop'):
 
 def run(verify=True):
  stamp=datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
- target=ROOT/'backups'/(EVIDENCE+stamp);target.mkdir(parents=True)
+ target=ROOT/'backups'/stamp;target.mkdir(parents=True)
  with (target/'database.dump').open('wb') as f:
   subprocess.run(D+['pg_dump','-U','shop','-d','shop','-Fc'],stdout=f,check=True)
  with (target/'documents.tar.gz').open('wb') as f:
@@ -49,7 +45,7 @@ def run(verify=True):
   finally:
    subprocess.run(D+['dropdb','-U','shop',db],check=True)
  (target/'manifest.json').write_text(json.dumps(result,indent=2))
- (ROOT/'evidence'/(EVIDENCE+'backup-restore.json')).write_text(json.dumps(result,indent=2))
+ (ROOT/'evidence'/'backup-restore.json').write_text(json.dumps(result,indent=2))
  print(json.dumps({'backup_directory':str(target),'restore_verified':result['restore_verified'],'bytes':sum(v['bytes'] for v in result['files'].values())}))
  return target
 

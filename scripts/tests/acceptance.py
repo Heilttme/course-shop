@@ -32,7 +32,7 @@ class Client:
   for attempt in range(2):
    try:r=self.opener.open(req,timeout=15)
    except urllib.error.HTTPError as e:r=e
-   if r.status!=429 or expected==429 or not os.environ.get('SHOP_CA') or attempt:
+   if r.status!=429 or expected==429 or attempt:
     break
    delay=r.headers.get('Retry-After','')
    if not delay.isdigit() or not 1<=int(delay)<=60:

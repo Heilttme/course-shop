@@ -13,7 +13,7 @@
 | Работа с БД, кэшем и брокером | CRUD товара, попадание в кэш, заказ/outbox, готовый PDF | `scripts/tests/acceptance.py`, админка |
 | Сегментация и firewall | Разрешённое соединение проходит; запрещённое не проходит | `scripts/tests/network.py`, `evidence/network.json` |
 | Блокировка нужного правила приводит к ошибке | В пространстве сети API временно запрещается соединение с БД; затем правило возвращается | NET-02 ниже |
-| Отказ primary и переключение на standby | Убийство только primary магазина, ручное повышение реплики, новый заказ/PDF | `scripts/failover-db.py`, `evidence/database-failover.json` |
+| Отказ primary и переключение на standby | Убийство только primary магазина, автоматическое повышение реплики Patroni, новый заказ/PDF | `scripts/tests/failover-db.py`, `evidence/database-failover.json` |
 | Отказ узла брокера | Подтверждённое сообщение и новый заказ обрабатываются при выключенном исходном RabbitMQ | `scripts/failover-broker.py`, `evidence/broker-failover.json` |
 | Бэкап и восстановление | Дамп восстанавливается в отдельную проверочную БД | `scripts/backup.py`, `evidence/backup-restore.json` |
 | Параметры обслуживания | Цели и измерения MTTR, RPO, SLO; ограничения измерения MTBF | `docs/SERVICE.md` |
@@ -85,7 +85,7 @@ python3 scripts/tests/network.py
 
 ```sh
 python3 scripts/tests/resilience.py
-python3 scripts/failover-db.py
+python3 scripts/tests/failover-db.py
 python3 scripts/failover-broker.py
 ```
 

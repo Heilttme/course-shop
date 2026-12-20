@@ -155,7 +155,7 @@ h1 { margin: 0; font: 500 clamp(31px,3.8vw,48px)/1.08 Georgia,serif; letter-spac
 <body>
 <a class="skip" href="#main">К описанию потока</a>
 <header class="topbar">
-  <div class="brand"><strong class="wordmark">Тихий стол</strong><small>Пошаговая модель по коду · локальный стенд</small></div>
+  <div class="brand"><strong class="wordmark">Тихий стол</strong><small>Пошаговая модель по коду · VPS</small></div>
   <small>Графы компонентов и обмен данными</small>
 </header>
 <div class="layout">
@@ -203,7 +203,8 @@ h1 { margin: 0; font: 500 clamp(31px,3.8vw,48px)/1.08 Georgia,serif; letter-spac
 'use strict';
 const N = {
   browser: ['Браузер','HTML / JavaScript',''],
-  waf: ['OpenResty','TLS · WAF · ACL',''],
+  edge: ['Nginx','HTTPS · VPS',''],
+  waf: ['OpenResty','Frontend · WAF',''],
   lb: ['HAProxy','маршрутизация',''],
   web: ['Nginx','статические файлы',''],
   api: ['FastAPI','api или api2',''],
@@ -225,14 +226,14 @@ const N = {
   backup: ['Backup','pg_dump / tar','data'],
   copies: ['Архив копии','dump · tar · SHA256','data'],
   verifydb: ['Временная БД','shop_restore_verify','data'],
-  docker: ['Docker','контейнеры / GELF',''],
+  docker: ['Docker','контейнеры / журналы',''],
   firewall: ['Firewall','iptables · OUTPUT',''],
-  operator: ['Оператор','локальный стенд',''],
+  operator: ['Оператор','VPS',''],
   compose: ['Compose','оркестрация',''],
   exporter: ['Экспортеры','Linux · БД · Nginx','monitor'],
   prom: ['Prometheus','метрики / правила','monitor'],
   grafana: ['Grafana','дашборд','monitor'],
-  logstash: ['Logstash','приём GELF','monitor'],
+  logstash: ['Logstash','сбор событий','monitor'],
   elastic: ['Elasticsearch','индекс журналов','monitor'],
   kibana: ['Kibana','поиск событий','monitor'],
   security: ['Security events','агрегация и webhook','monitor'],
@@ -242,28 +243,114 @@ const N = {
 const G = ['Пользовательские потоки','Данные и обработка','Защита и доступность','Наблюдаемость и эксплуатация'];
 const F = [
 {
- id:'entry', group:0, title:'Вход в приложение',
- intro:'Сначала браузер получает HTML, стили и JavaScript. После загрузки интерфейс обращается к API того же сайта через общий защищённый вход.',
- refs:['api-gw-proxy/waf/nginx.conf','api-gw-proxy/haproxy.cfg','frontend/nginx/defense/default.conf','frontend/public/app.js · api()'],
- variants:[
-  {name:'Загрузка витрины',lanes:['browser','waf','lb','web'],steps:[
-   ['browser','waf','HTTPS GET /shop/','Браузер связывается с localhost:18443. Браузер проверяет серверный сертификат, TLS завершается в OpenResty.','request'],
-   ['waf','waf','ACL и WAF','OpenResty проверяет HTTP-метод и частоту запросов. Разрешённому запросу выделяется место в окне из десяти обращений за 60 секунд.','logic'],
-   ['waf','lb','HTTP :8080','Разрешённый запрос передаётся по сети edge в HAProxy.','request'],
-   ['lb','web','GET /','HAProxy направляет маршруты витрины в Nginx и убирает префикс /shop.','request'],
-   ['web','lb','200 HTML','Nginx отдаёт index.html и по аналогичному пути — остальные статические файлы.','result'],
-   ['lb','waf','200 OK','HAProxy возвращает ответ через входной прокси.','result'],
-   ['waf','browser','HTTPS 200','Браузер исполняет JavaScript и запускает загрузку каталога и сессии.','result']
-  ],result:'Интерфейс работает как обычная веб-страница. Статические ресурсы собраны в более компактный набор, чтобы первый визит укладывался в лимит WAF.',context:'Порт 18443 опубликован только на loopback. HAProxy и Nginx витрины находятся во внутренних сетях.'},
-  {name:'Запрос к API',lanes:['browser','waf','lb','api'],steps:[
-   ['browser','waf','GET /shop/api/products','JS вызывает fetch с относительным URL и credentials: same-origin.','request'],
-   ['waf','lb','Фильтр пройден','После TLS и WAF запрос попадает в сети контейнеров. X-Real-IP задаётся по адресу TCP-соединения.','request'],
-   ['lb','api','GET /api/products','HAProxy выбирает доступный api или api2 по round robin, префикс /shop убирается.','request'],
-   ['api','lb','200 JSON','FastAPI возвращает результат обработчика. Источник каталога раскрывает X-Catalog-Cache.','result'],
-   ['lb','waf','X-Shop-Instance','HAProxy добавляет имя сервера, обслужившего запрос.','result'],
-   ['waf','browser','JSON / HTTPS','Ответ возвращается в браузер. Интерфейс обновляет карточки товаров.','result']
-  ],result:'Любая из двух реплик API может обработать запрос. База и кэш доступны по отдельным внутренним сетям.',context:'В последующих схемах входные прокси опущены там, где их поведение уже показано в этом потоке.'}
- ]
+  "id": "entry",
+  "group": 0,
+  "title": "Вход в приложение",
+  "intro": "Публичный HTTPS принимает Nginx хоста. OpenResty раздаёт frontend и защищает API.",
+  "refs": [
+    "frontend/nginx/nginx.conf",
+    "scripts/edge-shop.py",
+    "api-gw-proxy/haproxy.cfg"
+  ],
+  "variants": [
+    {
+      "name": "Загрузка витрины",
+      "lanes": [
+        "browser",
+        "edge",
+        "waf",
+        "web"
+      ],
+      "steps": [
+        [
+          "browser",
+          "edge",
+          "HTTPS GET /shop/",
+          "Браузер проверяет публичный сертификат.",
+          "request"
+        ],
+        [
+          "edge",
+          "waf",
+          "HTTP :18080",
+          "Nginx отправляет запрос на опубликованный loopback-порт веб-сервиса.",
+          "request"
+        ],
+        [
+          "waf",
+          "web",
+          "Статический файл",
+          "OpenResty раздаёт HTML и ресурсы из frontend/public.",
+          "request"
+        ],
+        [
+          "web",
+          "browser",
+          "HTTPS 200",
+          "Ответ возвращается через Nginx.",
+          "result"
+        ]
+      ],
+      "result": "Витрина доступна по HTTPS.",
+      "context": "VPS проекта."
+    },
+    {
+      "name": "Запрос к API",
+      "lanes": [
+        "browser",
+        "edge",
+        "waf",
+        "lb",
+        "api"
+      ],
+      "steps": [
+        [
+          "browser",
+          "edge",
+          "GET /shop/api/products",
+          "JS вызывает API того же сайта.",
+          "request"
+        ],
+        [
+          "edge",
+          "waf",
+          "GET /api/products",
+          "Nginx передаёт исходный IP.",
+          "request"
+        ],
+        [
+          "waf",
+          "waf",
+          "WAF",
+          "Проверка метода и частоты.",
+          "logic"
+        ],
+        [
+          "waf",
+          "lb",
+          "HTTP :8080",
+          "OpenResty передаёт разрешённый запрос.",
+          "request"
+        ],
+        [
+          "lb",
+          "api",
+          "Round robin",
+          "HAProxy выбирает готовую реплику API.",
+          "request"
+        ],
+        [
+          "api",
+          "browser",
+          "200 JSON",
+          "Прокси возвращают JSON и X-Shop-Instance.",
+          "result"
+        ]
+      ],
+      "result": "Две реплики обслуживают запросы через HAProxy.",
+      "context": "VPS проекта."
+    }
+  ]
 },
 {
  id:'account',group:0,title:'Регистрация, вход и сессия',
@@ -383,7 +470,7 @@ const F = [
   ['browser','api','PUT role=customer','Запрашивается понижение пользователя.','request'],
   ['api','db','LOCK + COUNT(admin)','Под блокировкой выясняется, что понижаемый пользователь — последний администратор.','data'],
   ['api','browser','409 Conflict','Транзакция прерывается, роль не изменяется.','error']
- ],result:'В системе должен остаться хотя бы один администратор.',context:'Обе ветки проверены в scripts/tests/defense.py.'}
+ ],result:'В системе должен остаться хотя бы один администратор.',context:'Обе ветки проверены в scripts/tests/security.py.'}
  ]
 },
 {
@@ -496,237 +583,794 @@ const F = [
  ],result:'Оператор видит очередь, задержки документов и журнал бизнес-событий без доступа к внутренним сервисам.',context:'Отдельная техническая телеметрия собирается Prometheus, безопасность событий анализируется ELK.'}]
 },
 {
- id:'waf',group:2,title:'TLS, WAF и IP ACL',
- intro:'OpenResty принимает входящий HTTPS-трафик. WAF (Web Application Firewall) фильтрует запросы, ACL (Access Control List) ограничивает административные маршруты по IP.',
- refs:['api-gw-proxy/waf/nginx.conf','api-gw-proxy/waf/filter.lua','backend/app/main.py · guards()'],
- variants:[
- {name:'Разрешённый запрос',lanes:['browser','waf','lb','api'],steps:[
-  ['browser','waf','TLS 1.2 / 1.3','Клиент проверяет серверный сертификат, после согласования ключей HTTP передаётся в зашифрованном канале.','request'],
-  ['waf','waf','IP ACL · admin','Для /shop/api/admin/ проверяется allowlist по адресу TCP-соединения, переданный клиентом заголовок X-Real-IP не используется как источник ACL.','logic'],
-  ['waf','waf','Метод / Content-Type','Разрешены GET, HEAD, POST, PUT, DELETE. Для POST и PUT нужен application/json. Размер тела ограничен 16 KiB.','logic'],
-  ['waf','waf','10 запросов / 60 секунд','OpenResty проверяет скользящее окно по IP в общей памяти под блокировкой.','logic'],
-  ['waf','lb','HTTP: запрос разрешён','Прокси передаёт запрос в HAProxy. TLS завершается на WAF.','request'],
-  ['lb','api','Маршрутизация API','В FastAPI дополнительные проверки Origin и X-Shop-Request для изменяющих операций, сессия и права в нужных маршрутах.','request']
- ],result:'Внешний запрос проходит несколько уровней защиты до изменения данных.',context:'IP ACL ограничивает вход, RBAC проверяет полномочия пользователя внутри приложения.'},
- {name:'Лимит превышен',lanes:['browser','waf','lb'],steps:[
-  ['browser','waf','Одиннадцатый запрос','В окне последних 60 секунд уже учтено десять разрешённых запросов.','request'],
-  ['waf','waf','Проверка окна','OpenResty удерживает блокировку по IP, поэтому параллельные запросы учитываются согласованно.','logic'],
-  ['waf','browser','429 Too Many Requests','Ответ содержит Retry-After. Причина rate_limit записывается в журнал. Дальше в HAProxy запрос не передаётся.','error']
- ],result:'В проверке 17 декабря первые десять запросов получили 200, следующий — 429.',stats:[['10','разрешено за 60 с'],['429','ответ при превышении']],context:'Учитываются HTML, ресурсы и API. Внутренний k6 маршрутизируется отдельно.'},
- {name:'Другие запреты',lanes:['browser','waf','lb'],steps:[
-  ['browser','waf','Запрос HTTP','OpenResty проверяет правила в определённом порядке.','request'],
-  ['waf','waf','ACL / метод / формат','Административный IP вне allowlist даёт 403. Запрещённый метод — 405. Другой Content-Type для POST/PUT — 415.','logic'],
-  ['waf','browser','4xx Forbidden / Reject','В журнале сохраняется причина ip_acl, method или media_type. Запрос останавливается на границе.','error']
- ],result:'При нарушении одного из правил возвращается соответствующая ошибка HTTP, backend её не обрабатывает.',context:'Проверенные коды ACL, метода и формата — 403, 405, 415.'}
- ]
+  "id": "waf",
+  "group": 2,
+  "title": "WAF и IP ACL",
+  "intro": "OpenResty защищает вход API; ACL ограничивает доступ к метрикам.",
+  "refs": [
+    "frontend/nginx/nginx.conf",
+    "api-gw-proxy/waf/filter.lua",
+    "scripts/tests/gateway.py"
+  ],
+  "variants": [
+    {
+      "name": "Разрешение и лимит",
+      "lanes": [
+        "browser",
+        "waf",
+        "lb"
+      ],
+      "steps": [
+        [
+          "browser",
+          "waf",
+          "GET /api/...",
+          "Проверяется исходный IP.",
+          "request"
+        ],
+        [
+          "waf",
+          "waf",
+          "Скользящее окно",
+          "Не более 10 запросов API в 60 секунд.",
+          "logic"
+        ],
+        [
+          "waf",
+          "lb",
+          "Разрешение",
+          "При наличии квоты запрос передаётся HAProxy.",
+          "request"
+        ],
+        [
+          "browser",
+          "waf",
+          "11-й запрос",
+          "WAF отвечает HTTP 429 с Retry-After.",
+          "error"
+        ]
+      ],
+      "result": "Лимит проверяется gateway.py.",
+      "context": "VPS проекта."
+    },
+    {
+      "name": "ACL и тип запроса",
+      "lanes": [
+        "browser",
+        "waf"
+      ],
+      "steps": [
+        [
+          "browser",
+          "waf",
+          "PATCH /api/hello",
+          "Запрещённый метод получает HTTP 405.",
+          "error"
+        ],
+        [
+          "browser",
+          "waf",
+          "POST text/plain",
+          "Запрещённый Content-Type получает 415.",
+          "error"
+        ],
+        [
+          "browser",
+          "waf",
+          "GET /metrics",
+          "Внешний IP получает 403.",
+          "error"
+        ]
+      ],
+      "result": "Проверки выполняются через публичный HTTPS.",
+      "context": "VPS проекта."
+    }
+  ]
 },
 {
- id:'networks',group:2,title:'Сегментация и сетевой firewall',
- intro:'Docker-сети определяют, где компоненты находятся. Правила iptables OUTPUT внутри сетевых пространств контейнеров ограничивают исходящие соединения.',
- refs:['compose.yml','compose.defense.yml','scripts/firewall.sh','scripts/tests/defense-network.sh'],
- variants:[
- {name:'Разрешённый маршрут',lanes:['waf','lb','api','db','redis','rabbit'],steps:[
-  ['waf','lb','edge · TCP 8080','Разрешён маршрут OpenResty к HAProxy по сети edge.','request'],
-  ['lb','api','front · TCP 8000','HAProxy может подключаться к api и api2, а также к Nginx по 80.','request'],
-  ['api','db','data · TCP 5432','API может подключаться к обоим экземплярам PostgreSQL.','data'],
-  ['api','redis','cache · TCP 6379','Доступ к Redis разрешён только подходящим приложением.','data'],
-  ['api','rabbit','events · TCP 5672','API публикует события, worker потребляет сообщения через сеть events.','event']
- ],result:'Обычные маршруты приложения проходят по явно разрешённым TCP-портам.',context:'observe — мониторинг, logs — журналы, coordination — Patroni/etcd, load — нагрузка. В firewall также разрешён локальный и ответный трафик.'},
- {name:'Запрет соединения',lanes:['web','worker','firewall','db','redis'],steps:[
-  ['web','firewall','Попытка TCP к БД','Контейнер витрины не имеет разрешения отправлять исходящие пакеты к PostgreSQL.','request'],
-  ['firewall','web','OUTPUT DROP','Пакет отклоняется или соединение не устанавливается.','error'],
-  ['worker','firewall','Попытка TCP к Redis','Worker не использует кэш каталога, соответствующего разрешения в OUTPUT нет.','request'],
-  ['firewall','worker','OUTPUT DROP','Соединение с Redis блокируется.','error']
- ],result:'Тесты запретов подтверждены в 17 декабря вместе с разрешёнными маршрутами.',context:'Правила применены в сетевых пространствах контейнеров проекта. Защита хоста остаётся отдельной границей.'}
- ]
+  "id": "networks",
+  "group": 2,
+  "title": "Сегментация и firewall",
+  "intro": "Сетевые пространства контейнеров имеют отдельные правила OUTPUT.",
+  "refs": [
+    "compose.yml",
+    "scripts/firewall.sh",
+    "scripts/tests/network.py"
+  ],
+  "variants": [
+    {
+      "name": "Разрешённый маршрут",
+      "lanes": [
+        "web",
+        "lb",
+        "api",
+        "db"
+      ],
+      "steps": [
+        [
+          "web",
+          "lb",
+          "TCP 8080",
+          "Разрешён маршрут OpenResty → HAProxy.",
+          "request"
+        ],
+        [
+          "lb",
+          "api",
+          "TCP 8000",
+          "Разрешены обе реплики API.",
+          "request"
+        ],
+        [
+          "api",
+          "db",
+          "TCP 5432",
+          "Доступны оба узла БД.",
+          "request"
+        ]
+      ],
+      "result": "Сервисы соединяются по заданным адресам.",
+      "context": "VPS проекта."
+    },
+    {
+      "name": "Запрещённый маршрут",
+      "lanes": [
+        "web",
+        "worker",
+        "firewall",
+        "db",
+        "redis"
+      ],
+      "steps": [
+        [
+          "web",
+          "firewall",
+          "TCP к БД",
+          "OUTPUT блокирует соединение.",
+          "error"
+        ],
+        [
+          "worker",
+          "firewall",
+          "TCP к Redis",
+          "OUTPUT блокирует соединение.",
+          "error"
+        ],
+        [
+          "firewall",
+          "db",
+          "Временно REJECT",
+          "Проверка легитимного маршрута выполняется отдельно, после неё правило восстанавливается.",
+          "logic"
+        ]
+      ],
+      "result": "Проверка network.py ограничена пространствами контейнеров.",
+      "context": "VPS проекта."
+    }
+  ]
 },
 {
- id:'tls',group:2,title:'Сертификат HTTPS и его замена',
- intro:'Локальный удостоверяющий центр подписывает серверный сертификат, OpenResty использует его для TLS. Приватный ключ CA находится вне каталога, подключаемого к прокси.',
- refs:['api-gw-proxy/tls/cert.sh','api-gw-proxy/tls/ca.conf','api-gw-proxy/waf/nginx.conf','evidence/defense-tls.log'],
- variants:[
- {name:'TLS-соединение',lanes:['browser','waf','lb'],steps:[
-  ['browser','waf','ClientHello','Браузер начинает согласование TLS и передаёт поддерживаемые версии и наборы шифров.','request'],
-  ['waf','browser','Сертификат + handshake','OpenResty предъявляет серверный сертификат для localhost. Клиент проверяет подпись CA, срок, имя и завершает согласование ключей.','result'],
-  ['browser','waf','Зашифрованный HTTP','HTTP обрабатывается OpenResty после расшифровки.','request'],
-  ['waf','lb','Внутренний HTTP','Разрешённый WAF запрос передаётся по приватной сети edge.','request']
- ],result:'На внешнем входе локального магазина работают TLS 1.2 и TLS 1.3. Фактический тест использовал TLS 1.3.',context:'Учебный CA должен быть доверенным для проверяющего клиента.'},
- {name:'Ротация и отзыв',lanes:['operator','certs','waf','browser'],steps:[
-  ['operator','certs','Новый ключ и сертификат','Скрипт cert.sh создаёт новый ключ, выпускает и устанавливает серверный сертификат.','data'],
-  ['operator','certs','CRL · отзыв старого','Прежний серийный номер добавляется в список отозванных сертификатов CA.','data'],
-  ['operator','waf','nginx -t / reload','Конфигурация проверяется, OpenResty подхватывает новый сертификат при перезагрузке.','request'],
-  ['waf','browser','Новый сертификат','Новые TLS-соединения используют замену.','result'],
-  ['operator','operator','openssl verify -crl_check','Проверка с актуальным CRL подтверждает отзыв прежнего сертификата.','logic']
- ],result:'После ротации новый сертификат подтверждён TLS-проверкой, старый возвращал certificate revoked.',context:'CRL означает Certificate Revocation List. Для проверки отзыва потребителю нужен актуальный CRL.'}
- ]
+  "id": "tls",
+  "group": 2,
+  "title": "TLS и сертификат VPS",
+  "intro": "Публичный сертификат обслуживает Nginx VPS.",
+  "refs": [
+    "scripts/edge-shop.py",
+    "docs/defense/README.md"
+  ],
+  "variants": [
+    {
+      "name": "HTTPS",
+      "lanes": [
+        "browser",
+        "edge",
+        "certs"
+      ],
+      "steps": [
+        [
+          "browser",
+          "edge",
+          "TLS handshake",
+          "Клиент проверяет имя и цепочку сертификата.",
+          "request"
+        ],
+        [
+          "edge",
+          "certs",
+          "Цепочка доверия",
+          "Nginx предъявляет сертификат VPS.",
+          "data"
+        ],
+        [
+          "edge",
+          "browser",
+          "HTTPS",
+          "После TLS передаются HTTP-запросы.",
+          "result"
+        ]
+      ],
+      "result": "Зашифрован публичный трафик.",
+      "context": "VPS проекта."
+    },
+    {
+      "name": "Замена сертификата",
+      "lanes": [
+        "operator",
+        "certs",
+        "edge"
+      ],
+      "steps": [
+        [
+          "operator",
+          "certs",
+          "Выпуск нового",
+          "Обновить ключ и цепочку у CA.",
+          "request"
+        ],
+        [
+          "operator",
+          "edge",
+          "Проверка и reload",
+          "Nginx перечитывает сертификат без остановки магазина.",
+          "request"
+        ],
+        [
+          "operator",
+          "certs",
+          "Отзыв",
+          "При компрометации отозвать старый сертификат.",
+          "request"
+        ]
+      ],
+      "result": "Сертификаты и ключи остаются на VPS.",
+      "context": "VPS проекта."
+    }
+  ]
 },
 {
- id:'balance',group:2,title:'Балансировка HAProxy',
- intro:'Две API-реплики обслуживают общий HTTP-интерфейс. HAProxy распределяет запросы, проверяет readiness и перестаёт выбирать отказавший экземпляр.',
- refs:['api-gw-proxy/haproxy.cfg','scripts/tests/defense-load.js','evidence/defense-load.log'],
- variants:[
- {name:'Обе реплики работают',lanes:['k6','lb','api1','api2'],steps:[
-  ['lb','api1','GET /api/health','HAProxy выполняет health check с интервалом 2 секунды.','request'],
-  ['lb','api2','GET /api/health','Вторая реплика проверяется независимо. Оба обработчика проверяют подключение к PostgreSQL.','request'],
-  ['k6','lb','GET /shop/api/products','Нагрузочный генератор читает каталог через отдельный внутренний слушатель HAProxy :8081.','request'],
-  ['lb','api1','round robin','HAProxy выбирает первую доступную реплику.','request'],
-  ['api1','lb','200 · catalog','Ответ с именем api в X-Shop-Instance.','result'],
-  ['k6','lb','Следующий GET','Следующее обращение от тестового клиента.','request'],
-  ['lb','api2','round robin','При доступной второй реплике запрос направляется на api2.','request'],
-  ['api2','lb','200 · catalog','Балансировщик получает ответ от второй реплики.','result'],
-  ['lb','k6','Ответы / X-Shop-Instance','k6 фиксирует время и код ответа, подсчитывает ответы обоих экземпляров.','result']
- ],result:'В финальном нагрузочном прогоне 17 декабря все 401 обращения успешно завершились. p95 HTTP-задержки составил 3,62 мс.',stats:[['401','запрос'],['203 / 198','api / api2'],['3,62 мс','p95']],context:'k6 шёл через внутренний GET-слушатель, внешний строгий лимит WAF измерялся отдельно.'},
- {name:'API 2 недоступна',lanes:['browser','lb','api1','api2'],steps:[
-  ['lb','api2','GET /api/health','HAProxy обнаруживает неуспешную проверку второй реплики. В конфиге fall=2.','request'],
-  ['api2','lb','Нет успешного ответа','После двух неудачных проверок сервер исключается из доступных.','error'],
-  ['browser','lb','HTTP-запрос','Новый запрос прошёл входной WAF и дошёл до балансировщика.','request'],
-  ['lb','api1','Выбор живого API','HAProxy отправляет обращение на доступную api.','request'],
-  ['api1','lb','200 OK','Первая реплика возвращает результат.','result'],
-  ['lb','browser','200 · X-Shop-Instance: api','Клиент получает ответ при выключенной второй реплике.','result']
- ],result:'В испытании на выключенной api2 три запроса обслужила api. После возврата и двух успешных проверок api2 снова включается в балансировку.',context:'Если обе реплики не готовы, HAProxy возвращает 503. Переход во всех случаях зависит от health checks.'}
- ]
+  "id": "balance",
+  "group": 2,
+  "title": "Балансировка HAProxy",
+  "intro": "Обе реплики API проверяются независимо.",
+  "refs": [
+    "api-gw-proxy/haproxy.cfg",
+    "scripts/tests/load.js"
+  ],
+  "variants": [
+    {
+      "name": "Распределение",
+      "lanes": [
+        "web",
+        "lb",
+        "api",
+        "api2"
+      ],
+      "steps": [
+        [
+          "web",
+          "lb",
+          "API",
+          "HAProxy получает запрос.",
+          "request"
+        ],
+        [
+          "lb",
+          "api",
+          "Запрос 1",
+          "Round robin выбирает api.",
+          "request"
+        ],
+        [
+          "lb",
+          "api2",
+          "Запрос 2",
+          "Следующий запрос попадает на api2.",
+          "request"
+        ],
+        [
+          "lb",
+          "web",
+          "X-Shop-Instance",
+          "Ответ содержит имя реплики.",
+          "result"
+        ]
+      ],
+      "result": "Распределение проверяется k6.",
+      "context": "VPS проекта."
+    },
+    {
+      "name": "Отказ API",
+      "lanes": [
+        "lb",
+        "api",
+        "api2"
+      ],
+      "steps": [
+        [
+          "lb",
+          "api",
+          "Health check",
+          "Неисправная реплика исключается.",
+          "error"
+        ],
+        [
+          "lb",
+          "api2",
+          "Продолжение запросов",
+          "Здоровая реплика принимает трафик.",
+          "result"
+        ]
+      ],
+      "result": "HAProxy возвращает реплику после успешных проверок.",
+      "context": "VPS проекта."
+    }
+  ]
 },
 {
- id:'postgres',group:2,title:'PostgreSQL: репликация и failover',
- intro:'Два экземпляра PostgreSQL постоянно работают под Patroni. etcd хранит право быть основным узлом. API и worker выбирают writable primary из двух адресов подключения.',
- refs:['db/patroni/patroni.yml','compose.defense.yml · postgres, standby, etcd','scripts/tests/defense-db-failover.py','evidence/defense-database-auto-failover.json'],
- variants:[
- {name:'Штатная синхронная репликация',lanes:['api','nodeA','etcd','nodeB'],steps:[
-  ['nodeA','etcd','Продление лидерства','Patroni основного узла обновляет запись о лидере в etcd. TTL — 20 секунд, loop_wait — 3 секунды.','data'],
-  ['api','nodeA','Транзакция заказа','Драйвер выбирает primary по target_session_attrs=read-write.','data'],
-  ['nodeA','nodeB','Поток WAL','Журнал предзаписи изменений передаётся резервному PostgreSQL.','data'],
-  ['nodeB','nodeA','Подтверждение WAL','При доступной синхронной реплике primary ждёт подтверждения синхронной записи.','result'],
-  ['nodeA','api','COMMIT','Заказ зафиксирован. При недоступной синхронной реплике конфигурация разрешает работу primary без неё.','result']
- ],result:'При нормальной работе один узел принимает запись, второй реплицирует WAL. Роли контролируются через DCS (Distributed Configuration Store) etcd.',context:'Один Docker-хост и один etcd являются общими точками отказа. Синхронный режим защищает подтверждённые записи при доступной синхронной реплике.'},
- {name:'Падение primary',lanes:['nodeA','etcd','nodeB','api','lb','browser'],steps:[
-  ['nodeA','nodeA','SIGKILL primary','В локальном испытании текущий лидер принудительно остановлен, прежний узел остаётся выключенным.','error'],
-  ['nodeA','etcd','Лидерство не продлевается','До истечения TTL Patroni прежнего лидера не может обновить запись.','warning'],
-  ['nodeB','etcd','Захват лидерства','После истечения права на лидерство Patroni синхронной реплики проверяет возможность повышения и захватывает лидерство.','data'],
-  ['nodeB','nodeB','Promote → writable','Резервный PostgreSQL завершает recovery, становится primary и принимает запись.','logic'],
-  ['api','nodeB','Переподключение пула','Прежние соединения сломаны. psycopg pool создаёт новые к writable-узлу по строке с обоими адресами.','data'],
-  ['lb','api','Readiness восстановлен','После успешных app-health и проверок балансировщика HAProxy снова маршрутизирует запросы.','request'],
-  ['browser','lb','Новый заказ + PDF','Тест обращается к магазину через OpenResty и HAProxy. API оформляет заказ, а worker готовит PDF при выключенном прежнем primary.','request'],
-  ['nodeA','nodeB','Бывший primary → standby','После безопасного повторного запуска Patroni возвращает бывший основной узел как реплику нового лидера.','data']
- ],result:'19 декабря проверены оба направления переключения. Новая запись и PDF прошли при исходном primary, оставшемся выключенным; API и worker не перезапускались.',stats:[['24,10 с','повышение standby'],['50,84 с','восстановление HTTP'],['2','проверенных направления']],context:'Время включает автоматическое повышение, восстановление соединений и повторную проверку HAProxy. Это испытание отказа одного узла в локальной VM, а не отказа всего хоста.'}
- ]
+  "id": "postgres",
+  "group": 2,
+  "title": "PostgreSQL: репликация и failover",
+  "intro": "Patroni координирует узлы через etcd.",
+  "refs": [
+    "db/patroni/patroni.yml",
+    "compose.yml",
+    "scripts/tests/failover-db.py"
+  ],
+  "variants": [
+    {
+      "name": "Репликация",
+      "lanes": [
+        "api",
+        "nodeA",
+        "nodeB",
+        "etcd"
+      ],
+      "steps": [
+        [
+          "nodeA",
+          "etcd",
+          "Право лидерства",
+          "Patroni обновляет ключ лидера.",
+          "request"
+        ],
+        [
+          "api",
+          "nodeA",
+          "Запись",
+          "API выбирает read-write узел.",
+          "request"
+        ],
+        [
+          "nodeA",
+          "nodeB",
+          "WAL",
+          "Синхронная standby получает изменения.",
+          "data"
+        ]
+      ],
+      "result": "Подтверждённые записи реплицируются.",
+      "context": "VPS проекта."
+    },
+    {
+      "name": "Автоматическое переключение",
+      "lanes": [
+        "nodeA",
+        "etcd",
+        "nodeB",
+        "api"
+      ],
+      "steps": [
+        [
+          "nodeA",
+          "etcd",
+          "Primary остановлен",
+          "Лидер перестаёт обновлять срок блокировки.",
+          "error"
+        ],
+        [
+          "etcd",
+          "nodeB",
+          "Выбор лидера",
+          "Patroni повышает подходящую реплику.",
+          "logic"
+        ],
+        [
+          "api",
+          "nodeB",
+          "Переподключение",
+          "target_session_attrs=read-write выбирает текущий primary.",
+          "request"
+        ],
+        [
+          "nodeA",
+          "nodeB",
+          "Возврат",
+          "Старый узел присоединяется как standby.",
+          "data"
+        ]
+      ],
+      "result": "Проверка выполняется сценарием failover-db.py.",
+      "context": "VPS проекта."
+    }
+  ]
 },
 {
- id:'broker-ha',group:2,title:'RabbitMQ: отказ лидера',
- intro:'В сценарии отказоустойчивости очередь shop.documents расширяется до трёх узлов RabbitMQ. Quorum queue использует большинство для согласования состояния.',
- refs:['scripts/failover-broker.py','compose.ha.yml','backend/app/common.py · broker()','evidence/defense-broker-failover.json'],
- variants:[{name:'Лидер выключен',lanes:['outbox','r1','r2','r3','worker'],steps:[
-  ['outbox','r1','Публикация задачи','Отправитель посылает событие с order_id. В испытании лидер — исходный узел rabbit.','event'],
-  ['r1','r2','Репликация журнала','Лидер согласует состояние очереди с узлом rabbit2.','data'],
-  ['r1','r3','Репликация журнала','Третья реплика участвует в quorum queue.','data'],
-  ['r1','outbox','Publisher confirm','После согласования публикация получает подтверждение.','result'],
-  ['r1','r1','SIGKILL лидера','Исходный узел принудительно выключен.','error'],
-  ['r2','r3','Выбор нового лидера','Два оставшихся узла сохраняют большинство и выбирают лидера.','data'],
-  ['outbox','r2','Новое сообщение','Клиент брокера выбирает доступный адрес из AMQP_URLS; лидер оставшейся пары принимает публикации.','event'],
-  ['r2','worker','Delivery','Worker вновь подключается к доступному RabbitMQ и обрабатывает подтверждённую ранее и новую задачи.','event'],
-  ['worker','r2','basic_ack','После формирования PDF обе задачи подтверждаются.','result']
- ],result:'В испытании 17 декабря два PDF стали готовы за 7,09 с, исходный RabbitMQ во время обработки оставался выключенным.',stats:[['3','члена очереди в тесте'],['2','узла нужны большинству'],['7,09 с','обработка двух заказов']],context:'Граф показывает один возможный новый лидер. В обычном режиме проекта после демонстрации дополнительные брокеры выключаются, очередь возвращается к одному узлу.'}]
+  "id": "broker-ha",
+  "group": 2,
+  "title": "RabbitMQ: отказ лидера",
+  "intro": "Дополнительные узлы запускаются для проверки кворума.",
+  "refs": [
+    "compose.yml",
+    "scripts/failover-broker.py"
+  ],
+  "variants": [
+    {
+      "name": "Отказ",
+      "lanes": [
+        "r1",
+        "r2",
+        "r3",
+        "worker"
+      ],
+      "steps": [
+        [
+          "r1",
+          "r2",
+          "Quorum queue",
+          "Подтверждённое сообщение хранится на членах очереди.",
+          "event"
+        ],
+        [
+          "r1",
+          "r3",
+          "Репликация",
+          "Кворум подтверждает запись.",
+          "event"
+        ],
+        [
+          "r1",
+          "r1",
+          "SIGKILL",
+          "Исходный лидер прекращает работу.",
+          "error"
+        ],
+        [
+          "r2",
+          "worker",
+          "Новое сообщение",
+          "Оставшийся кворум продолжает работу.",
+          "event"
+        ]
+      ],
+      "result": "Дополнительные узлы выключаются после теста.",
+      "context": "VPS проекта."
+    }
+  ]
 },
 {
- id:'backup',group:2,title:'Резервное копирование и восстановление',
- intro:'Сценарий копирования определяет активный PostgreSQL, сохраняет логический дамп и архив документов, затем проверяет восстановление.',
- refs:['scripts/backup.py','scripts/defense/db.py · primary_service()','evidence/defense-backup-restore.json'],
- variants:[{name:'Создание и проверка копии',lanes:['operator','backup','db','volume','copies','verifydb'],steps:[
-  ['operator','backup','Запуск backup','Вызывается сценарий резервного копирования локального стенда. Он определяет writable primary.','request'],
-  ['backup','db','pg_dump -Fc','Получает логический дамп базы shop в формате custom.','data'],
-  ['backup','volume','tar /documents','Копирует содержимое volume документов.','data'],
-  ['backup','copies','dump + tar + SHA256','Сохраняет файлы и записывает их размеры и контрольные суммы в manifest.','data'],
-  ['backup','verifydb','CREATE временной БД','Создаётся отдельная проверочная база shop_restore_verify на активном PostgreSQL.','data'],
-  ['copies','verifydb','pg_restore','Содержимое дампа восстанавливается во временную БД.','data'],
-  ['verifydb','backup','COUNT / последний заказ','Проверяются таблицы и присутствие последнего заказа. Временная база затем удаляется.','result']
- ],result:'19 декабря после переключения PostgreSQL дамп был успешно восстановлен и последний заказ подтверждён в проверочной БД.',context:'Бэкап находится локально. Он защищает от отдельных ошибок данных, но хранится на том же хосте, поэтому потеря всего хоста требует внешней копии.'}]
+  "id": "backup",
+  "group": 2,
+  "title": "Резервное копирование",
+  "intro": "Дамп БД и архив документов хранятся на VPS.",
+  "refs": [
+    "scripts/backup.py",
+    "scripts/db.py"
+  ],
+  "variants": [
+    {
+      "name": "Копирование и восстановление",
+      "lanes": [
+        "operator",
+        "db",
+        "backup",
+        "copies",
+        "verifydb"
+      ],
+      "steps": [
+        [
+          "operator",
+          "backup",
+          "Таймер",
+          "Определяется текущий primary.",
+          "request"
+        ],
+        [
+          "backup",
+          "db",
+          "pg_dump",
+          "Создаётся дамп.",
+          "data"
+        ],
+        [
+          "backup",
+          "copies",
+          "Архив и хеш",
+          "Сохраняются PDF и SHA256.",
+          "data"
+        ],
+        [
+          "copies",
+          "verifydb",
+          "pg_restore",
+          "Дамп восстанавливается в отдельную БД.",
+          "data"
+        ]
+      ],
+      "result": "Проверяется наличие заказа в восстановленной БД.",
+      "context": "VPS проекта."
+    }
+  ]
 },
 {
- id:'metrics',group:3,title:'Метрики Prometheus и Grafana',
- intro:'Prometheus периодически собирает числовые показатели. Grafana выполняет запросы к Prometheus и показывает графики.',
- refs:['monitoring/prometheus/prometheus.yml','backend/app/metrics.py','monitoring/grafana/dashboards/shop.json','evidence/defense-patroni-metrics.json'],
- variants:[
- {name:'Метрики приложения',lanes:['api1','api2','worker','prom','grafana'],steps:[
-  ['prom','api1','GET /metrics','Prometheus опрашивает API с интервалом 10 секунд.','request'],
-  ['api1','prom','Counters / histogram','Экспортируются запросы, задержки, чтения каталога и публикации outbox.','data'],
-  ['prom','api2','GET /metrics','Вторая реплика отдаёт собственные значения.','request'],
-  ['api2','prom','Counters / histogram','Prometheus хранит отдельные ряды для второго instance.','data'],
-  ['prom','worker','GET :9101/metrics','Отдельный HTTP-экспорт worker сообщает число подготовленных документов.','request'],
-  ['worker','prom','shop_documents_ready','Метрика добавляется к временным рядам.','data'],
-  ['grafana','prom','PromQL','Grafana запрашивает показатели и агрегирует данные для графиков.','request'],
-  ['prom','grafana','Time series','Grafana показывает RPS, p95, кэш, публикации и PDF.','result']
- ],result:'Показатели каждой реплики доступны независимо, поэтому виден баланс нагрузки и состояние обработки.',context:'Сбор pull-моделью: Prometheus инициирует запросы к приложениям.'},
- {name:'Инфраструктура и БД',lanes:['db','redis','exporter','prom','grafana'],steps:[
-  ['prom','exporter','GET /metrics','Prometheus опрашивает экспортеры PostgreSQL, Redis, Nginx и Linux.','request'],
-  ['exporter','db','Запрос системных метрик','Экспортер читает статистику PostgreSQL через роль shop_monitor.','data'],
-  ['exporter','redis','INFO','Экспортер Redis получает внутренние счётчики.','data'],
-  ['exporter','prom','Метрики инфраструктуры','Prometheus сохраняет up, pg_up, redis_up и другие показатели. HAProxy, RabbitMQ, Patroni и etcd имеют собственные endpoint.','data'],
-  ['grafana','prom','patroni_primary / up','Дашборд запрашивает роль primary и доступность целей.','request'],
-  ['prom','grafana','Значения по instance','Графана отображает активный PostgreSQL и изменения роли во времени.','result']
- ],result:'19 декабря подтверждены 19 доступных целей, ровно один Patroni primary и два здоровых PostgreSQL exporter.',stats:[['19','целей up'],['1','primary'],['2','экспортера PG']],context:'up означает, что Prometheus успешно получил метрики. Доступность приложения проверяется отдельным health check.'}
- ]
+  "id": "metrics",
+  "group": 3,
+  "title": "Метрики Prometheus и Grafana",
+  "intro": "Панели и экспортеры работают на VPS.",
+  "refs": [
+    "monitoring/server-monitor/panels/prometheus.yml",
+    "backend/app/metrics.py",
+    "monitoring/server-monitor/panels/dashboards/shop.json"
+  ],
+  "variants": [
+    {
+      "name": "Метрики",
+      "lanes": [
+        "api",
+        "exporter",
+        "prom",
+        "grafana"
+      ],
+      "steps": [
+        [
+          "api",
+          "prom",
+          "/metrics",
+          "Prometheus читает метрики приложения.",
+          "data"
+        ],
+        [
+          "exporter",
+          "prom",
+          "Метрики компонентов",
+          "Экспортеры передают инфраструктурные измерения.",
+          "data"
+        ],
+        [
+          "grafana",
+          "prom",
+          "PromQL",
+          "Grafana выполняет запросы.",
+          "request"
+        ],
+        [
+          "prom",
+          "grafana",
+          "Ряды данных",
+          "Дашборд показывает реальные значения.",
+          "result"
+        ]
+      ],
+      "result": "Проверяются цели Prometheus.",
+      "context": "VPS проекта."
+    }
+  ]
 },
 {
- id:'logs',group:3,title:'Централизованные журналы ELK',
- intro:'ELK объединяет Elasticsearch, Logstash и Kibana. Логи контейнеров доставляются Docker в форме GELF (Graylog Extended Log Format).',
- refs:['compose.defense.yml · central-logs','monitoring/elk/pipeline.conf','monitoring/elk/index-policy.json'],
- variants:[{name:'Запрет WAF в журнале',lanes:['waf','docker','logstash','elastic','kibana'],steps:[
-  ['waf','docker','JSON в stdout','OpenResty пишет статус, IP, метод, причину решения WAF и статус upstream.','event'],
-  ['docker','logstash','GELF UDP','Docker направляет записи контейнеров Logstash. Используется неблокирующая доставка и локальный кэш логов Docker.','event'],
-  ['logstash','logstash','Разбор JSON','Пайплайн распознаёт сообщения WAF и помещает поля в shop_http.','logic'],
-  ['logstash','elastic','Индексация','Логи записываются в дневной индекс quiet-desk-logs-*.','data'],
-  ['kibana','elastic','Поиск / фильтрация','Discover отправляет запрос к индексированным событиям.','request'],
-  ['elastic','kibana','Записи журнала','Интерфейс показывает время, компонент, причину WAF и HTTP-статус.','result']
- ],result:'События можно фильтровать по типу, причине и времени. Записи WAF служат источником правил безопасности.',context:'Срок хранения индексов 3 дня. UDP не гарантирует доставку каждой записи при перегрузке.'}]
+  "id": "logs",
+  "group": 3,
+  "title": "Централизованные журналы",
+  "intro": "Сборщик читает журналы Docker через Unix-сокет.",
+  "refs": [
+    "monitoring/server-monitor/monitor.py",
+    "monitoring/server-monitor/pipeline.conf"
+  ],
+  "variants": [
+    {
+      "name": "ELK",
+      "lanes": [
+        "docker",
+        "security",
+        "logstash",
+        "elastic",
+        "kibana"
+      ],
+      "steps": [
+        [
+          "docker",
+          "security",
+          "Docker API",
+          "Сборщик считывает новые записи.",
+          "event"
+        ],
+        [
+          "security",
+          "logstash",
+          "HTTP",
+          "События передаются через Logstash.",
+          "event"
+        ],
+        [
+          "logstash",
+          "elastic",
+          "Индексация",
+          "Документы сохраняются в quiet-shop-*.",
+          "data"
+        ],
+        [
+          "kibana",
+          "elastic",
+          "Discover",
+          "Пользователь мониторинга ищет события.",
+          "request"
+        ]
+      ],
+      "result": "Вместо ELK можно последовательно запустить Graylog или Splunk.",
+      "context": "VPS проекта."
+    }
+  ]
 },
 {
- id:'alerts',group:3,title:'Мониторинг ИБ и уведомления',
- intro:'Приложение security-events подсчитывает события WAF в Elasticsearch. Prometheus вычисляет правила, Alertmanager доставляет уведомление на локальный webhook.',
- refs:['monitoring/elk/security_events.py','monitoring/prometheus/security-rules.yml','monitoring/prometheus/alertmanager.yml','evidence/defense.json'],
- variants:[
- {name:'Warning · запреты WAF',lanes:['waf','elastic','security','prom','alert','kibana'],steps:[
-  ['waf','elastic','Запреты в журнале','События приходят через Docker и Logstash, показанные в отдельном потоке ELK.','event'],
-  ['prom','security','GET /metrics','Prometheus опрашивает security-events каждые 10 секунд.','request'],
-  ['security','elastic','Search · now-2m','Сервис считает записи shop_http.reason из списка причин отказов за 2 минуты.','data'],
-  ['elastic','security','Количество отказов','Elasticsearch возвращает агрегации событий.','result'],
-  ['security','prom','shop_security_events_last_2m','При event=denied и количестве ≥3 правило ShopPolicyBlocks становится активным после for: 5s.','data'],
-  ['prom','alert','Firing · warning','Prometheus отправляет сработавшее правило в Alertmanager.','event'],
-  ['alert','security','POST /alerts','Alertmanager доставляет webhook, получатель принимает JSON и возвращает 204.','event'],
-  ['security','elastic','shop_alert.state=firing','Получатель пишет событие в stdout. Docker и Logstash индексируют подтверждение доставки.','event'],
-  ['elastic','kibana','Discover · результат','Оператор видит запись предупреждения и её severity.','result']
- ],result:'В испытании получено подтверждение ShopPolicyBlocks severity=warning.',context:'group_wait Alertmanager — 3 секунды. Полное время доставки зависит также от опроса, вычисления и индексации.'},
- {name:'Critical · 5xx',lanes:['lb','waf','elastic','security','prom','alert'],steps:[
-  ['lb','waf','503 · нет здоровых API','При контролируемой остановке обеих API-реплик балансировщик формирует 503.','error'],
-  ['waf','elastic','HTTP 503 в журнале','Лог WAF с ошибкой проходит через Docker GELF и Logstash.','event'],
-  ['prom','security','GET /metrics','Сервис security-events опрашивает Elasticsearch.','request'],
-  ['security','elastic','Search · HTTP ≥500','Подсчитываются ошибки WAF за последние две минуты.','data'],
-  ['security','prom','event=failed · >0','Правило ShopGatewayServerErrors срабатывает после for: 5s.','data'],
-  ['prom','alert','Firing · critical','Prometheus отправляет критический алерт.','event'],
-  ['alert','security','POST /alerts','Alertmanager доставляет предупреждение об отказе.','event'],
-  ['security','elastic','Доставка зафиксирована','Полученное уведомление индексируется как shop_alert. После исчезновения условия приходит resolved.','event']
- ],result:'В отчёте найдены оба полученных уведомления — warning и critical.',stats:[['warning','ShopPolicyBlocks'],['critical','ShopGatewayServerErrors']],context:'Это демонстрация мониторинга собственного локального стенда.'}
- ]
+  "id": "alerts",
+  "group": 3,
+  "title": "Уведомления",
+  "intro": "Сборщик и Prometheus детектируют ошибки.",
+  "refs": [
+    "monitoring/server-monitor/monitor.py",
+    "monitoring/server-monitor/panels/rules.yml"
+  ],
+  "variants": [
+    {
+      "name": "Событие ИБ",
+      "lanes": [
+        "waf",
+        "docker",
+        "security",
+        "elastic"
+      ],
+      "steps": [
+        [
+          "waf",
+          "docker",
+          "HTTP 403 / 429",
+          "Ответ фиксируется в журнале.",
+          "event"
+        ],
+        [
+          "docker",
+          "security",
+          "Новые строки",
+          "Сборщик выявляет нарушения политики.",
+          "request"
+        ],
+        [
+          "security",
+          "elastic",
+          "shop_alert",
+          "Переход firing/resolved индексируется.",
+          "event"
+        ]
+      ],
+      "result": "Проверяется наличие записей alerts.",
+      "context": "VPS проекта."
+    },
+    {
+      "name": "Доступность API",
+      "lanes": [
+        "prom",
+        "api",
+        "alert"
+      ],
+      "steps": [
+        [
+          "prom",
+          "api",
+          "Scrape",
+          "Prometheus измеряет доступность.",
+          "request"
+        ],
+        [
+          "prom",
+          "alert",
+          "Firing",
+          "При отказе правило передаёт уведомление.",
+          "event"
+        ]
+      ],
+      "result": "Alertmanager отображает активное уведомление.",
+      "context": "VPS проекта."
+    }
+  ]
 },
 {
- id:'deploy',group:3,title:'Сборка и запуск стенда',
- intro:'Локальный профиль запускает учебный проект с Docker Compose. Сервисы приложения, наблюдаемость и репликация описаны декларативной конфигурацией.',
- refs:['compose.local.env.example','compose.yml, compose.ha.yml, compose.defense.yml','db/init-db.sql','api-gw-proxy/tls/init.sh','scripts/firewall.sh'],
- variants:[{name:'Развернуть приложение',lanes:['operator','compose','docker','db','api','firewall'],steps:[
-  ['operator','compose','docker compose build','Compose читает локальный .env и конфигурацию сборок.','request'],
-  ['compose','docker','Build images','Собираются образы API/worker, витрины, PostgreSQL с Patroni и init-контейнеров.','request'],
-  ['operator','compose','docker compose up -d','Compose создаёт сеть, тома и контейнеры с учётом зависимостей.','request'],
-  ['compose','docker','tls-init / log-index-init','Создаются или переиспользуются сертификаты. После готовности Elasticsearch настраиваются индексы и запускается Logstash.','logic'],
-  ['compose','db','up · primary + standby','Patroni запускает оба узла базы и согласует роль лидера через etcd.','data'],
-  ['compose','db','database-init','На действующем primary создаются схема и необходимые роли базы.','data'],
-  ['compose','api','up · wait health','Запускаются API, worker, витрина, прокси и остальные сервисы.','request'],
-  ['compose','firewall','firewall-*','Init-контейнеры применяют сетевые разрешения в пространствах соответствующих сервисов.','logic'],
-  ['api','operator','GET /api/health → 200','После готовности приложение доступно через защищённый вход.','result']
- ],result:'Проверен запуск с чистой БД, оформление заказа и получение PDF. Внешний HTTPS-вход опубликован на localhost:18443.',context:'Граф относится к локальному Compose-проекту quiet-desk-defense в Colima.'},
- {name:'Остановить стенд',lanes:['operator','compose','docker','volume'],steps:[
-  ['operator','compose','docker compose down','Оператор останавливает локальный стенд.','request'],
-  ['compose','docker','Stop and remove','Контейнеры останавливаются, контейнеры и сети удаляются.','logic'],
-  ['docker','volume','Volumes сохранены','Именованные тома БД, документов и мониторинга остаются.','data'],
-  ['operator','compose','docker compose up -d','При следующем запуске Compose подключает существующие данные.','request']
- ],result:'Повторный запуск с сохранением заказов и PDF проверен.',context:'Команда down используется без параметра -v.'}]
+  "id": "deploy",
+  "group": 3,
+  "title": "Сборка и запуск на VPS",
+  "intro": "Compose описывает все компоненты магазина.",
+  "refs": [
+    "compose.yml",
+    "compose.env.example",
+    "db/init-db.sql",
+    "scripts/firewall.sh"
+  ],
+  "variants": [
+    {
+      "name": "Запуск",
+      "lanes": [
+        "operator",
+        "compose",
+        "docker",
+        "db",
+        "api",
+        "firewall"
+      ],
+      "steps": [
+        [
+          "operator",
+          "compose",
+          "docker compose build",
+          "Собираются backend и Patroni.",
+          "request"
+        ],
+        [
+          "operator",
+          "compose",
+          "docker compose up -d",
+          "Compose создаёт сети и тома.",
+          "request"
+        ],
+        [
+          "compose",
+          "db",
+          "database-init",
+          "На primary создаются схема и роли.",
+          "data"
+        ],
+        [
+          "compose",
+          "api",
+          "Готовность API",
+          "Поднимаются worker, прокси и витрина.",
+          "request"
+        ],
+        [
+          "docker",
+          "firewall",
+          "OUTPUT",
+          "Guardian применяет сетевые правила.",
+          "logic"
+        ]
+      ],
+      "result": "Сервисы проверяются командой docker compose ps.",
+      "context": "VPS проекта."
+    },
+    {
+      "name": "Остановка",
+      "lanes": [
+        "operator",
+        "compose",
+        "docker",
+        "volume"
+      ],
+      "steps": [
+        [
+          "operator",
+          "compose",
+          "docker compose down",
+          "Останавливает магазин.",
+          "request"
+        ],
+        [
+          "docker",
+          "volume",
+          "Именованные тома",
+          "Данные БД и документы сохраняются.",
+          "data"
+        ]
+      ],
+      "result": "При повторном запуске используются существующие данные.",
+      "context": "VPS проекта."
+    }
+  ]
 }
 ];
 // Node captions describe the state after the selected step of the scenario.
@@ -901,7 +1545,7 @@ function render() {
   });
   E.result.textContent=variant.result;
   E.refs.replaceChildren(...flow.refs.map(ref=>element('code','',ref)));
-  E.context.textContent=variant.context+(flow.group<=1&&flow.id!=='entry'?' Внешний HTTP проходит через OpenResty и HAProxy, см. поток «Вход в приложение».':'');
+  E.context.textContent=variant.context+(flow.group<=1&&flow.id!=='entry'?' Внешний HTTP проходит через Nginx VPS, OpenResty и HAProxy, см. поток «Вход в приложение».':'');
   edgeList=buildEdges(variant.steps);
   E.graph.setAttribute('aria-label','Граф: '+flow.title+' — '+variant.name+'. Компоненты: '+variant.lanes.map(id=>N[id][0]).join(', ')+'. Описание рёбер доступно в списке шагов.');
   layout();

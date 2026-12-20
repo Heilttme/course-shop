@@ -1,4 +1,4 @@
-"""Find the writable PostgreSQL member in the local Patroni cluster."""
+"""Find the writable PostgreSQL member in the PostgreSQL cluster."""
 import subprocess
 import time
 

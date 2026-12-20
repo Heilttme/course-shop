@@ -1,106 +1,234 @@
 name: quiet-desk
+x-service: &service
+  cgroup_parent: course.slice
+  restart: unless-stopped
+  logging: {driver: local, options: {max-size: 5m, max-file: '2'}}
 x-app: &app
- image: quiet-desk:local
- restart: unless-stopped
- read_only: true
- tmpfs: ['/tmp:size=32m,noexec,nosuid']
- cap_drop: [ALL]
- security_opt: [no-new-privileges:true]
- pids_limit: 64
- cgroup_parent: course.slice
- logging: {driver: local, options: {max-size: 5m, max-file: '2'}}
-services:
- postgres:
-  image: postgres:16-alpine
-  environment:
-   POSTGRES_USER: shop
-   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-   POSTGRES_DB: shop
-  command: [postgres, -c, shared_buffers=32MB, -c, max_connections=25, -c, work_mem=2MB, -c, wal_level=replica, -c, max_wal_senders=3, -c, max_replication_slots=3, -c, max_wal_size=128MB]
-  volumes: [pgdata:/var/lib/postgresql/data]
-  networks: {data: {ipv4_address: 172.30.92.10}}
-  healthcheck: {test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U shop -d shop'], interval: 10s, timeout: 3s, retries: 10}
-  mem_limit: 256m
-  cpus: 0.25
+  <<: *service
+  image: quiet-desk:local
+  read_only: true
+  tmpfs: ['/tmp:size=32m,noexec,nosuid']
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
   pids_limit: 64
-  cgroup_parent: course.slice
-  restart: unless-stopped
- redis:
-  image: redis:7-alpine
-  command: [redis-server, --maxmemory, 24mb, --maxmemory-policy, allkeys-lru, --save, '', --appendonly, 'no']
-  networks: {cache: {ipv4_address: 172.30.93.10}}
-  mem_limit: 48m
-  cpus: 0.08
-  pids_limit: 24
-  cgroup_parent: course.slice
-  restart: unless-stopped
- rabbit:
-  image: rabbitmq:4.1-alpine
-  hostname: rabbit
-  environment:
-   RABBITMQ_DEFAULT_USER: shop
-   RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
-   RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
-   RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: '+S 1:1 +A 2 +SDcpu 1 +SDio 1'
-  volumes: [rabbitdata:/var/lib/rabbitmq, './rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro']
-  networks: {events: {ipv4_address: 172.30.94.10}}
+x-postgres: &postgres
+  <<: *service
+  image: quiet-desk-patroni:local
+  build: {context: ./db/patroni, network: host}
+  healthcheck:
+    test: [CMD-SHELL, 'psql -U shop -d postgres -At -c "SELECT 1" >/dev/null']
+    interval: 5s
+    timeout: 3s
+    retries: 60
   mem_limit: 320m
-  cpus: 0.18
+  cpus: 0.25
   pids_limit: 96
-  cgroup_parent: course.slice
-  restart: unless-stopped
- api:
+  depends_on: {etcd: {condition: service_healthy}}
+x-patroni-env: &patroni-env
+  PATRONI_SUPERUSER_USERNAME: shop
+  PATRONI_SUPERUSER_PASSWORD: ${POSTGRES_PASSWORD}
+  PATRONI_REPLICATION_USERNAME: shop_repl
+  PATRONI_REPLICATION_PASSWORD: ${PG_REPLICATION_PASSWORD}
+  PATRONI_RESTAPI_USERNAME: operator
+  PATRONI_RESTAPI_PASSWORD: ${PG_REPLICATION_PASSWORD}
+x-api-env: &api-env
+  DATABASE_URL: postgresql://shop_api:${API_DB_PASSWORD}@postgres:5432,standby:5432/shop?target_session_attrs=read-write
+  REDIS_URL: redis://redis:6379/0
+  AMQP_URL: amqp://shop:${RABBITMQ_DEFAULT_PASS}@rabbit:5672/%2F
+  AMQP_URLS: amqp://shop:${RABBITMQ_DEFAULT_PASS}@rabbit:5672/%2F,amqp://shop:${RABBITMQ_DEFAULT_PASS}@rabbit2:5672/%2F,amqp://shop:${RABBITMQ_DEFAULT_PASS}@rabbit3:5672/%2F
+  ADMIN_EMAIL: ${ADMIN_EMAIL}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+  PUBLIC_ORIGIN: ${PUBLIC_ORIGIN}
+x-api: &api
   <<: *app
-  environment:
-   DATABASE_URL: ${DATABASE_URL}
-   REDIS_URL: ${REDIS_URL}
-   AMQP_URL: ${AMQP_URL}
-   AMQP_URLS: ${AMQP_URLS}
-   ADMIN_EMAIL: ${ADMIN_EMAIL}
-   ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-   PUBLIC_ORIGIN: ${PUBLIC_ORIGIN}
+  build: {context: ./backend, network: host}
+  environment: *api-env
   volumes: [documents:/documents:ro]
-  networks:
-   front: {ipv4_address: 172.30.91.20}
-   data: {ipv4_address: 172.30.92.20}
-   cache: {ipv4_address: 172.30.93.20}
-   events: {ipv4_address: 172.30.94.20}
-  depends_on: {postgres: {condition: service_healthy}, redis: {condition: service_started}, rabbit: {condition: service_started}}
+  depends_on:
+    database-init: {condition: service_completed_successfully}
+    redis: {condition: service_started}
+    rabbit: {condition: service_started}
+  healthcheck:
+    test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3).close()"]
+    interval: 8s
+    timeout: 4s
+    retries: 25
   mem_limit: 192m
   cpus: 0.25
- worker:
-  <<: *app
-  environment:
-   DATABASE_URL: ${WORKER_DATABASE_URL}
-   AMQP_URL: ${AMQP_URL}
-   AMQP_URLS: ${AMQP_URLS}
-  command: [python, -m, app.worker]
-  volumes: [documents:/documents]
-  networks:
-   data: {ipv4_address: 172.30.92.30}
-   events: {ipv4_address: 172.30.94.30}
-  depends_on: {api: {condition: service_started}}
-  mem_limit: 144m
-  cpus: 0.18
- web:
-  image: nginx:1.28-alpine
-  volumes: ['./frontend/public:/usr/share/nginx/html:ro', './frontend/nginx/legacy:/etc/nginx/conf.d:ro']
-  ports: ['127.0.0.1:18080:80']
-  networks: {front: {ipv4_address: 172.30.91.10}}
-  depends_on: [api]
-  mem_limit: 40m
-  cpus: 0.10
-  pids_limit: 32
-  cgroup_parent: course.slice
-  restart: unless-stopped
+services:
+  etcd:
+    <<: *service
+    image: quay.io/coreos/etcd:v3.5.21
+    command: [etcd, --name=etcd, --data-dir=/etcd-data, --listen-client-urls=http://0.0.0.0:2379, --advertise-client-urls=http://etcd:2379, --listen-peer-urls=http://0.0.0.0:2380, --initial-advertise-peer-urls=http://etcd:2380, --initial-cluster=etcd=http://etcd:2380]
+    volumes: [etcddata:/etcd-data]
+    networks: [coordination]
+    mem_limit: 96m
+    cpus: 0.12
+    healthcheck:
+      test: [CMD, etcdctl, --endpoints=http://127.0.0.1:2379, endpoint, health]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  postgres:
+    <<: *postgres
+    environment:
+      <<: *patroni-env
+      PATRONI_NAME: postgres
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: 172.30.92.10:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: 172.30.92.10:8008
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/patroni/patroni.yml:/etc/patroni/patroni.yml:ro
+    networks: {data: {ipv4_address: 172.30.92.10}, coordination: {}}
+  standby:
+    <<: *postgres
+    environment:
+      <<: *patroni-env
+      PGDATA: /var/lib/postgresql/data/pgdata
+      PATRONI_POSTGRESQL_DATA_DIR: /var/lib/postgresql/data/pgdata
+      PATRONI_NAME: standby
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: 172.30.92.11:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: 172.30.92.11:8008
+    volumes:
+      - patroni_standbydata:/var/lib/postgresql/data
+      - ./db/patroni/patroni.yml:/etc/patroni/patroni.yml:ro
+    networks: {data: {ipv4_address: 172.30.92.11}, coordination: {}}
+  database-init:
+    image: postgres:16-alpine
+    entrypoint: [psql, -X, -v, ON_ERROR_STOP=1, -d, postgres, -f, /init-db.sql]
+    cgroup_parent: course.slice
+    mem_limit: 64m
+    environment:
+      PGHOST: 'postgres,standby'
+      PGUSER: shop
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGTARGETSESSIONATTRS: read-write
+      API_DB_PASSWORD: ${API_DB_PASSWORD}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD}
+      METRICS_DB_PASSWORD: ${METRICS_DB_PASSWORD}
+    networks: [data]
+    volumes:
+      - ./db/schema.sql:/schema.sql:ro
+      - ./db/init-db.sql:/init-db.sql:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      standby: {condition: service_healthy}
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    command: [redis-server, --maxmemory, 24mb, --maxmemory-policy, allkeys-lru, --save, '', --appendonly, 'no']
+    networks: {cache: {ipv4_address: 172.30.93.10}}
+    mem_limit: 48m
+    cpus: 0.08
+    pids_limit: 24
+  rabbit:
+    <<: *service
+    image: rabbitmq:4.1-alpine
+    hostname: rabbit
+    environment:
+      RABBITMQ_DEFAULT_USER: shop
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+      RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: '+S 1:1 +A 2 +SDcpu 1 +SDio 1'
+    volumes: [rabbitdata:/var/lib/rabbitmq, './rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro', './rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro']
+    networks: {events: {ipv4_address: 172.30.94.10}}
+    mem_limit: 320m
+    cpus: 0.18
+    pids_limit: 96
+  rabbit2: &rabbit-replica
+    <<: *service
+    profiles: [ha]
+    image: rabbitmq:4.1-alpine
+    hostname: rabbit2
+    environment:
+      RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: '+S 1:1 +A 2 +SDcpu 1 +SDio 1'
+    volumes: [rabbit2data:/var/lib/rabbitmq, './rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro']
+    networks: {events: {ipv4_address: 172.30.94.11}}
+    mem_limit: 256m
+    cpus: 0.18
+    pids_limit: 96
+  rabbit3:
+    <<: *rabbit-replica
+    hostname: rabbit3
+    volumes: [rabbit3data:/var/lib/rabbitmq, './rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro']
+    networks: {events: {ipv4_address: 172.30.94.12}}
+  api:
+    <<: *api
+    networks:
+      front: {ipv4_address: 172.30.91.20}
+      data: {ipv4_address: 172.30.92.20}
+      cache: {ipv4_address: 172.30.93.20}
+      events: {ipv4_address: 172.30.94.20}
+  api2:
+    <<: *api
+    networks:
+      front: {ipv4_address: 172.30.91.21}
+      data: {ipv4_address: 172.30.92.21}
+      cache: {ipv4_address: 172.30.93.21}
+      events: {ipv4_address: 172.30.94.21}
+  worker:
+    <<: *app
+    build: {context: ./backend, network: host}
+    environment:
+      DATABASE_URL: postgresql://shop_worker:${WORKER_DB_PASSWORD}@postgres:5432,standby:5432/shop?target_session_attrs=read-write
+      AMQP_URL: amqp://shop:${RABBITMQ_DEFAULT_PASS}@rabbit:5672/%2F
+      AMQP_URLS: amqp://shop:${RABBITMQ_DEFAULT_PASS}@rabbit:5672/%2F,amqp://shop:${RABBITMQ_DEFAULT_PASS}@rabbit2:5672/%2F,amqp://shop:${RABBITMQ_DEFAULT_PASS}@rabbit3:5672/%2F
+      WORKER_METRICS_PORT: '9101'
+    command: [python, -m, app.worker]
+    volumes: [documents:/documents]
+    networks:
+      data: {ipv4_address: 172.30.92.30}
+      events: {ipv4_address: 172.30.94.30}
+    depends_on: {database-init: {condition: service_completed_successfully}, rabbit: {condition: service_started}}
+    mem_limit: 144m
+    cpus: 0.18
+  haproxy:
+    <<: *service
+    image: haproxy:3.2-alpine
+    volumes: ['./api-gw-proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro']
+    networks: {front: {ipv4_address: 172.30.91.11}, load: {ipv4_address: 172.30.96.10}}
+    depends_on: {api: {condition: service_healthy}, api2: {condition: service_healthy}}
+    mem_limit: 48m
+    cpus: 0.12
+    pids_limit: 32
+  web:
+    <<: *service
+    image: openresty/openresty:1.27.1.2-0-alpine
+    command: [openresty, -c, /etc/quiet-desk/nginx.conf, -g, 'daemon off;']
+    volumes:
+      - ./frontend/public:/usr/share/nginx/html:ro
+      - ./frontend/nginx/nginx.conf:/etc/quiet-desk/nginx.conf:ro
+      - ./api-gw-proxy/waf/filter.lua:/etc/quiet-desk/filter.lua:ro
+    ports: ['127.0.0.1:18080:80']
+    networks: {front: {ipv4_address: 172.30.91.10}}
+    depends_on: [haproxy]
+    mem_limit: 64m
+    cpus: 0.12
+    pids_limit: 32
+  k6:
+    profiles: [checks]
+    image: grafana/k6:1.2.3
+    cgroup_parent: course.slice
+    cpus: 0.2
+    mem_limit: 96m
+    volumes: ['./scripts/tests/load.js:/tests/load.js:ro']
+    networks: [load]
 networks:
- front: {driver: bridge, ipam: {config: [{subnet: 172.30.91.0/24}]}}
- data: {driver: bridge, ipam: {config: [{subnet: 172.30.92.0/24}]}}
- cache: {driver: bridge, ipam: {config: [{subnet: 172.30.93.0/24}]}}
- events: {driver: bridge, ipam: {config: [{subnet: 172.30.94.0/24}]}}
+  front: {driver: bridge, ipam: {config: [{subnet: 172.30.91.0/24}]}}
+  data: {driver: bridge, ipam: {config: [{subnet: 172.30.92.0/24}]}}
+  cache: {driver: bridge, ipam: {config: [{subnet: 172.30.93.0/24}]}}
+  events: {driver: bridge, ipam: {config: [{subnet: 172.30.94.0/24}]}}
+  coordination: {internal: true}
+  load: {internal: true, ipam: {config: [{subnet: 172.30.96.0/24}]}}
 volumes:
- pgdata:
- rabbitdata:
- documents:
-  external: true
-  name: quiet-desk_documents
+  pgdata:
+    name: quiet-desk_pgdata_patroni
+  patroni_standbydata:
+  etcddata:
+  rabbitdata:
+  rabbit2data:
+  rabbit3data:
+  documents:
+    external: true
+    name: quiet-desk_documents

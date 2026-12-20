@@ -44,7 +44,7 @@ SHOP_ROUTES = '''    location = /shop { return 302 /shop/; }
 # Only this internal subrequest receives the shop session.
 SHOP_ROUTES += '''    location = /shop/_monitor_auth {
         internal;
-        proxy_pass http://127.0.0.1:18080/api/admin/users?after=2147483647;
+        proxy_pass http://127.0.0.1:18080/api/monitor/access;
         proxy_method GET;
         proxy_pass_request_body off;
         proxy_pass_request_headers off;

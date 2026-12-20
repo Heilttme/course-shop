@@ -113,7 +113,22 @@ class Suite:
             anon.call('GET', path, expected=401)
         for path in ['/api/admin/orders', '/api/admin/ops']:
             self.a.call('GET', path, expected=403)
-        return {'anonymous': 401, 'customer_admin_access': 403}
+        access = '/api/monitor/access'
+        anon.call('GET', access, expected=401)
+        self.admin.call('GET', access, expected=403)
+        self.a.call('GET', access, expected=403)
+        role = f"/api/admin/users/{self.users[0]['id']}/role"
+        self.admin.call('PUT', role, {'role': 'monitor'})
+        try:
+            self.a.call('GET', access, expected=204)
+            for path in ['/api/admin/users', '/api/admin/orders', '/api/orders']:
+                self.a.call('GET', path, expected=403)
+            self.a.call('POST', '/api/orders', self.order_body(), expected=403)
+            self.a.call('PUT', role, {'role': 'admin'}, expected=403)
+        finally:
+            self.admin.call('PUT', role, {'role': 'customer'})
+        self.a.call('GET', access, expected=403)
+        return {'anonymous': 401, 'customer_admin_access': 403, 'monitor_access': 204, 'revoked': 403}
 
     def admin_mutation(self):
         product = {'name': self.prefix + ' fixture', 'description': 'Временный товар проверки прав', 'category': 'Бумага',

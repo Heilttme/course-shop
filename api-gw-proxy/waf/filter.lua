@@ -1,7 +1,6 @@
 local cjson = require "cjson"
 local resty_lock = require "resty.lock"
 local method = ngx.req.get_method()
-local path = ngx.var.uri
 local function reject(status, reason, message)
     ngx.var.decision = reason
     ngx.status = status
@@ -9,12 +8,6 @@ local function reject(status, reason, message)
     ngx.header["Cache-Control"] = "no-store"
     ngx.say(cjson.encode({detail = message}))
     return ngx.exit(status)
-end
-
-if path == "/shop/api/admin" or path:sub(1, 16) == "/shop/api/admin/" then
-    if ngx.var.admin_allowed ~= "1" then
-        return reject(403, "ip_acl", "Этот IP-адрес не допущен к администрированию")
-    end
 end
 
 if method ~= "GET" and method ~= "HEAD" and method ~= "POST"
