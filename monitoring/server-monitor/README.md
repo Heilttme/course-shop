@@ -50,15 +50,16 @@ web, api, api2, worker, postgres, standby, etcd, redis, rabbit и haproxy чер
 
 | Панель | Что смотреть |
 |---|---|
-| [Grafana](https://15073.koara.live/shop/monitor/grafana/d/quiet-desk/tihij-stol) | Доступность, частота запросов и задержка API |
+| [Grafana](https://15073.koara.live/shop/monitor/grafana/d/quiet-desk/tihij-stol-c2b7-infrastruktura) | Доступность, HTTP, CPU, память и история оповещений |
 | [Kibana](https://15073.koara.live/shop/monitor/kibana/app/discover) | Discover, представление `quiet-shop-*`, фильтр `component:alerts` |
-| [Prometheus](https://15073.koara.live/shop/monitor/prometheus/query) | Метрики, например `up` |
-| [Alertmanager](https://15073.koara.live/shop/monitor/alertmanager/) | Активные уведомления Prometheus об API |
+| [Prometheus](https://15073.koara.live/shop/monitor/prometheus/query?g0.expr=up&g0.tab=1) | Доступность источников метрик (`up`) |
+| [Alertmanager](https://15073.koara.live/shop/monitor/alertmanager/) | Активные уведомления. Когда всё в норме, список групп пуст |
+| [Правила](https://15073.koara.live/shop/monitor/prometheus/alerts) | Все правила Prometheus, включая неактивные |
 
 Nginx проверяет роль через внутренний запрос к `/api/monitor/access`. Сессия магазина не передаётся приложениям мониторинга.
 Гостя Nginx направляет в магазин, покупатель и администратор получают 403. В Grafana
 открывается режим просмотра. Порты опубликованы только на 127.0.0.1.
-При переключении на Splunk или Graylog Kibana останавливается.
+При переключении на Splunk или Graylog Kibana останавливается. Проверки ELK при этом покажут недоступность.
 Для этих двух систем остаётся отдельный доступ через SSH на серверные
 порты 18000 и 19000 соответственно.
 
@@ -68,8 +69,14 @@ Grafana, Prometheus и Alertmanager запускаются независимо 
 записи Grafana. Для новой установки нужен работающий магазин с сетью
 `quiet-desk_front` и обновлённые маршруты из `scripts/edge-shop.py`.
 
+Проверки шлюза и ELK, CPU и память группы магазина собирает служба на мосту мониторинга. Для установки от root выполните из каталога мониторинга
+
 ```sh
+install -Dm644 panels/probe.py /usr/local/lib/quiet-desk/probe.py
+install -m644 panels/course-panel-probe.service /etc/systemd/system/
+systemctl daemon-reload
 ../docker compose --env-file monitor.env -f panels/compose.yml up -d
+systemctl enable --now course-panel-probe
 ../docker compose --env-file monitor.env -f panels/compose.yml ps
 ```
 

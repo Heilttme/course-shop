@@ -43,5 +43,11 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now course-guardian
 ./docker compose version
+for pair in front:91 data:92 cache:93 events:94; do
+ name=${pair%%:*}
+ subnet=${pair##*:}
+ ./docker network inspect "quiet-desk_$name" >/dev/null 2>&1 || ./docker network create --subnet "172.30.$subnet.0/24" "quiet-desk_$name"
+done
+./docker network inspect quiet-desk_coordination >/dev/null 2>&1 || ./docker network create --internal quiet-desk_coordination
 ./docker volume create quiet-desk_documents
 ./docker run --rm --network none --memory 32m --pids-limit 24 --cgroup-parent course.slice -v quiet-desk_documents:/documents --entrypoint sh nginx:1.28-alpine -c 'chown 10001:10001 /documents; chmod 750 /documents'

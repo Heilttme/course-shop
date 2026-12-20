@@ -2,7 +2,7 @@
   "uid": "quiet-desk",
   "title": "Тихий стол · Инфраструктура",
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "timezone": "browser",
   "refresh": "30s",
   "time": {
@@ -141,7 +141,7 @@
     },
     {
       "id": 3,
-      "title": "Свободно на VPS",
+      "title": "Доступная память VPS",
       "description": "Доступная память по MemAvailable.",
       "type": "stat",
       "gridPos": {

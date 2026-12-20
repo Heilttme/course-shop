@@ -74,7 +74,7 @@ def results(name):
             k = r['message']['component']
             counts[k] = counts.get(k,0)+1
         return counts
-    data = api('elk','/quiet-shop-*/_search',{'size':0,'aggs':{'sources':{'terms':{'field':'component.keyword'}}}})
+    data = api('elk','/quiet-shop-*/_search',{'size':0,'aggs':{'sources':{'terms':{'field':'component.keyword','size':32}}}})
     return {x['key']:x['doc_count'] for x in data['aggregations']['sources']['buckets']}
 
 

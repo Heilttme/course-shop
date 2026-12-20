@@ -2,6 +2,7 @@
 import json
 import socket
 import time
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.request import urlopen
@@ -12,12 +13,18 @@ SLICE = Path('/sys/fs/cgroup/course.slice')
 
 def probe(service):
     if service == 'logstash':
-        with socket.create_connection(('127.0.0.1', 15044), timeout=0.6):
-            return True
+        with socket.create_connection(('127.0.0.1', 15044), timeout=0.6) as conn:
+            # Docker's proxy may accept a connection and immediately close it.
+            conn.settimeout(0.2)
+            try:
+                conn.recv(1, socket.MSG_PEEK)
+            except socket.timeout:
+                return True
+            return False
     paths = {'kibana': '15601/shop/monitor/kibana/api/status',
              'elasticsearch': '19200/_cluster/health',
              'gateway': '18080/api/health'}
-    with urlopen('http://127.0.0.1:' + paths[service], timeout=1.5) as response:
+    with urlopen('http://127.0.0.1:' + paths[service], timeout=1 if service == 'gateway' else 2.8) as response:
         if service == 'gateway':
             return response.status == 200
         status = json.load(response)['status']
@@ -31,7 +38,7 @@ def metrics():
         start = time.monotonic()
         try:
             ok = probe(service)
-        except (OSError, ValueError, KeyError, TypeError):
+        except (HTTPException, OSError, ValueError, KeyError, TypeError):
             ok = False
         yield f'quiet_service_up{{service="{service}"}} {int(ok)}'
         yield f'quiet_probe_duration_seconds{{service="{service}"}} {time.monotonic()-start:.5f}'
