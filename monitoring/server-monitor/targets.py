@@ -17,7 +17,7 @@ def api(name, path, payload=None, method=None):
     ctx = None
     headers = {'Accept':'application/json','Content-Type':'application/json','X-Requested-By':'course-journal'}
     base = {'graylog':'http://127.0.0.1:19000/api', 'splunk':'https://127.0.0.1:18089',
-            'elk':'http://127.0.0.1:19200', 'kibana':'http://127.0.0.1:15601'}[name]
+            'elk':'http://127.0.0.1:19200', 'kibana':'http://127.0.0.1:15601/shop/monitor/kibana'}[name]
     if name in ('graylog','splunk'):
         secret = 'admin:' + ENV[name.upper() + '_PASSWORD']
         headers['Authorization'] = 'Basic ' + base64.b64encode(secret.encode()).decode()

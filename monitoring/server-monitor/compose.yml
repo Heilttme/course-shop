@@ -104,6 +104,9 @@ services:
     image: docker.elastic.co/kibana/kibana:8.19.16
     profiles: [elk]
     environment:
+      SERVER_BASEPATH: /shop/monitor/kibana
+      SERVER_REWRITEBASEPATH: 'true'
+      SERVER_PUBLICBASEURL: https://15073.koara.live/shop/monitor/kibana
       ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
       NODE_OPTIONS: --max-old-space-size=480
       XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_KEY:?}

@@ -1,0 +1,79 @@
+name: quiet-panels
+x-base: &base
+  cgroup_parent: course.slice
+  cpus: 0.30
+  cpu_shares: 1024
+  restart: unless-stopped
+  oom_score_adj: 900
+  logging:
+    driver: local
+    options: {max-size: 4m, max-file: '2'}
+services:
+  prometheus:
+    <<: *base
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=256MB
+      - --web.external-url=https://15073.koara.live/shop/monitor/prometheus/
+      - --query.max-concurrency=3
+      - --query.max-samples=500000
+    ports: ['127.0.0.1:19090:9090']
+    mem_limit: 192m
+    environment: {GOMEMLIMIT: 130MiB, GOMAXPROCS: '1'}
+    networks: [default, front]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules.yml:/etc/prometheus/rules.yml:ro
+      - promdata:/prometheus
+  alertmanager:
+    <<: *base
+    image: prom/alertmanager:v0.28.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+      - --web.external-url=https://15073.koara.live/shop/monitor/alertmanager/
+    ports: ['127.0.0.1:19093:9093']
+    mem_limit: 80m
+    environment: {GOMEMLIMIT: 55MiB, GOMAXPROCS: '1'}
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertdata:/alertmanager
+  grafana:
+    <<: *base
+    image: grafana/grafana:12.1.0
+    ports: ['127.0.0.1:13000:3000']
+    mem_limit: 256m
+    environment:
+      GOMEMLIMIT: 180MiB
+      GOMAXPROCS: '1'
+      GF_SERVER_ROOT_URL: https://15073.koara.live/shop/monitor/grafana/
+      GF_SECURITY_ADMIN_PASSWORD: ${PANEL_PASSWORD:?}
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: 'true'
+      GF_AUTH_BASIC_ENABLED: 'false'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_UNIFIED_ALERTING_ENABLED: 'false'
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/shop.json
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro
+      - grafdata:/var/lib/grafana
+networks:
+  front:
+    external: true
+    name: quiet-desk_front
+  default:
+    ipam:
+      config: [{subnet: 172.30.100.0/24}]
+volumes:
+  promdata: {}
+  alertdata: {}
+  grafdata: {}

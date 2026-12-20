@@ -1,0 +1,196 @@
+{
+  "uid": "quiet-desk",
+  "title": "Тихий стол",
+  "schemaVersion": 39,
+  "version": 2,
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Доступность целей",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quiet-desk-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up",
+          "legendFormat": "{{job}} · {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "quiet-desk-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Запросы API",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quiet-desk-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (instance, status) (rate(shop_http_requests_total[2m]))",
+          "legendFormat": "{{instance}} · {{status}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "quiet-desk-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Задержка API p95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quiet-desk-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(shop_http_request_duration_seconds_bucket[2m])))",
+          "legendFormat": "p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "quiet-desk-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Память процессов",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quiet-desk-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job) (process_resident_memory_bytes)"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Кэш каталога",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quiet-desk-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (source) (increase(shop_catalog_reads_total[5m]))",
+          "legendFormat": "{{source}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "quiet-desk-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Активные оповещения",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quiet-desk-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(ALERTS{alertstate=\"firing\"}) or vector(0)"
+        }
+      ]
+    }
+  ]
+}

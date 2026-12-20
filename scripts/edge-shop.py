@@ -41,6 +41,49 @@ SHOP_ROUTES = '''    location = /shop { return 302 /shop/; }
         client_max_body_size 16k;
     }
 '''
+# Only this internal subrequest receives the shop session.
+SHOP_ROUTES += '''    location = /shop/_monitor_auth {
+        internal;
+        proxy_pass http://127.0.0.1:18080/api/admin/users?after=2147483647;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_pass_request_headers off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host $host;
+        proxy_set_header Cookie "shop_session=$cookie_shop_session";
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 5s;
+    }
+'''
+for panel, port in [('grafana', 13000), ('prometheus', 19090), ('alertmanager', 19093), ('kibana', 15601)]:
+    path = f'/shop/monitor/{panel}/'
+    upstream = '/' if panel == 'grafana' else path
+    SHOP_ROUTES += '''    location ^~ PATH {
+        auth_request /shop/_monitor_auth;
+        error_page 401 =302 https://15073.koara.live/shop/;
+        if ($http_origin !~ "^($|https://15073[.]koara[.]live$)") { return 403; }
+        proxy_pass http://127.0.0.1:PORTUPSTREAM;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+        proxy_set_header X-WEBAUTH-USER "";
+        proxy_set_header Connection "";
+        proxy_hide_header Set-Cookie;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control "private, no-store" always;
+        add_header Strict-Transport-Security "max-age=86400" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options SAMEORIGIN always;
+        add_header Referrer-Policy no-referrer always;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 60s;
+        client_max_body_size 2m;
+    }
+'''.replace('PATH', path).replace('PORTUPSTREAM', str(port) + upstream)
 ZONE_CONFIG = '''limit_req_zone $binary_remote_addr zone=quiet_desk:1m rate=5r/s;
 limit_conn_zone $binary_remote_addr zone=quiet_desk_connections:1m;
 limit_req_zone $binary_remote_addr zone=quiet_desk_static:1m rate=20r/s;
@@ -50,7 +93,7 @@ limit_conn_zone $binary_remote_addr zone=quiet_desk_static_connections:1m;
 
 def without_shop_routes(source):
     ranges = []
-    pattern = r'(?m)^    location (?:= /shop|\^~ /shop(?:/api)?/) \{'
+    pattern = r'(?m)^    location (?:= /shop(?:/_monitor_auth)?|\^~ /shop(?:/api|/monitor/(?:grafana|prometheus|alertmanager|kibana))?/) \{'
     for match in re.finditer(pattern, source):
         depth = 0
         for position in range(source.index('{', match.start()), len(source)):
@@ -103,7 +146,7 @@ def main():
         return
     release = Path('/opt/quiet-desk/releases')
     release.mkdir(exist_ok=True)
-    backup = release / 'edge-before-static-split.conf'
+    backup = release / 'edge-before-monitoring.conf'
     if not backup.exists():
         backup.write_text(before)
         backup.chmod(0o600)
