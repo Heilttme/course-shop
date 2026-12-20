@@ -1,0 +1,14 @@
+**
+!Dockerfile
+!bundle.py
+!nginx/
+!nginx/defense/
+!nginx/defense/default.conf
+!public/
+!public/index.html
+!public/app.js
+!public/style.css
+!public/fonts.css
+!public/assets/
+!public/assets/**
+**/.DS_Store

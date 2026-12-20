@@ -1,0 +1,51 @@
+#!/bin/bash
+set -euo pipefail
+cd /opt/quiet-desk/monitoring
+umask 077
+exec 8>switch.lock
+flock -n 8
+case "${1:-}" in
+  splunk) services=(splunk) ;;
+  graylog) services=(mongo opensearch graylog) ;;
+  elk) services=(elasticsearch logstash kibana) ;;
+  *) echo 'Use switch splunk|graylog|elk' >&2; exit 2 ;;
+esac
+test ! -f ../evidence/GUARD_TRIPPED.json
+systemctl is-active --quiet course-guardian
+systemctl is-active --quiet course-journal
+for svc in "${services[@]}"; do
+  image=$(./dc config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$svc")
+  ../docker image inspect "$image" >/dev/null
+done
+for group in splunk graylog elk; do
+  if [[ "$group" != "$1" && -e "$group.enabled" ]]; then
+    mv "$group.enabled" "$group.paused"
+  fi
+done
+for svc in $(./dc ps --status running --services); do
+  if [[ " ${services[*]} " != *" $svc "* ]]; then ./dc stop -t 45 "$svc"; fi
+done
+./dc up -d --pull never "${services[@]}"
+wait_ready() {
+  local name=$1
+  for i in {1..120}; do
+    test ! -f ../evidence/GUARD_TRIPPED.json || return 1
+    if [[ "$name" == splunk ]]; then
+      if ./dc exec -T -u splunk splunk cat /opt/splunk/etc/auth/cacert.pem > splunk-ca.tmp 2>/dev/null && grep -q 'BEGIN CERTIFICATE' splunk-ca.tmp; then
+        mv splunk-ca.tmp splunk-ca.pem
+      fi
+    fi
+    if python3 targets.py setup "$name" 2>setup-error.log; then return; fi
+    sleep 5
+  done
+  tail -4 setup-error.log
+  return 1
+}
+wait_ready "$1"
+if [[ $1 == elk ]]; then wait_ready kibana; fi
+for i in {1..60}; do
+  if python3 targets.py verify "$1" 2>verify-error.log; then exit 0; fi
+  sleep 5
+done
+tail -4 verify-error.log
+exit 1

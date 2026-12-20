@@ -8,7 +8,7 @@
 ssh root@147.45.216.105
 cd /opt/quiet-desk
 curl -fsS https://15073.koara.live/shop/api/health
-python3 ops/validation.py database
+python3 scripts/validation.py database
 ```
 
 Скрипт сам готовит актуальную реплику, останавливает запись и ждёт применения WAL. Затем завершает primary через SIGKILL, повышает standby, переключает API/worker и создаёт тестовый заказ с PDF. В конце переносит новые данные обратно, сохраняет прежнюю БД под отдельным именем и выключает standby.

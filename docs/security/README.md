@@ -8,15 +8,15 @@
 
 | Требование | Демонстрация | Артефакт |
 |---|---|---|
-| Безопасное прикладное приложение | Изоляция пользователей, роли, защита изменения заказа, сессии, валидация | `tests/security.py`, `evidence/security.json` |
+| Безопасное прикладное приложение | Изоляция пользователей, роли, защита изменения заказа, сессии, валидация | `scripts/tests/security.py`, `evidence/security.json` |
 | Несколько взаимодействующих сервисов | Frontend → API → БД/кэш/очередь → PDF worker | Схема в README, рабочий заказ |
-| Работа с БД, кэшем и брокером | CRUD товара, попадание в кэш, заказ/outbox, готовый PDF | `tests/acceptance.py`, админка |
-| Сегментация и firewall | Разрешённое соединение проходит; запрещённое не проходит | `tests/network.py`, `evidence/network.json` |
+| Работа с БД, кэшем и брокером | CRUD товара, попадание в кэш, заказ/outbox, готовый PDF | `scripts/tests/acceptance.py`, админка |
+| Сегментация и firewall | Разрешённое соединение проходит; запрещённое не проходит | `scripts/tests/network.py`, `evidence/network.json` |
 | Блокировка нужного правила приводит к ошибке | В пространстве сети API временно запрещается соединение с БД; затем правило возвращается | NET-02 ниже |
-| Отказ primary и переключение на standby | Убийство только primary магазина, ручное повышение реплики, новый заказ/PDF | `ops/failover-db.py`, `evidence/database-failover.json` |
-| Отказ узла брокера | Подтверждённое сообщение и новый заказ обрабатываются при выключенном исходном RabbitMQ | `ops/failover-broker.py`, `evidence/broker-failover.json` |
-| Бэкап и восстановление | Дамп восстанавливается в отдельную проверочную БД | `ops/backup.py`, `evidence/backup-restore.json` |
-| Параметры обслуживания | Цели и измерения MTTR, RPO, SLO; ограничения измерения MTBF | `SERVICE.md` |
+| Отказ primary и переключение на standby | Убийство только primary магазина, ручное повышение реплики, новый заказ/PDF | `scripts/failover-db.py`, `evidence/database-failover.json` |
+| Отказ узла брокера | Подтверждённое сообщение и новый заказ обрабатываются при выключенном исходном RabbitMQ | `scripts/failover-broker.py`, `evidence/broker-failover.json` |
+| Бэкап и восстановление | Дамп восстанавливается в отдельную проверочную БД | `scripts/backup.py`, `evidence/backup-restore.json` |
+| Параметры обслуживания | Цели и измерения MTTR, RPO, SLO; ограничения измерения MTBF | `docs/SERVICE.md` |
 
 Полная матрица, предусловия и порядок демонстрации описаны в `docs/OPERATIONS.md`. WAF, Anti-DDoS и полноценный мониторинг не объявляются реализованными этими прикладными проверками.
 
@@ -26,8 +26,8 @@
 Выполнить по SSH на сервере из `/opt/quiet-desk`:
 
 ```sh
-python3 tests/security.py
-python3 tests/acceptance.py
+python3 scripts/tests/security.py
+python3 scripts/tests/acceptance.py
 ```
 
 `security.py` использует только собственные временные аккаунты, товары и заказы. Запросы идут последовательно с паузой не менее 0,45 секунды; проверка ограничения входа ограничена 13 попытками с заведомо неверным паролем тестового аккаунта. Пароли, session cookie и секреты не попадают в отчёт. После прогона тестовые данные удаляются, служебный аудит сохраняется.
@@ -58,12 +58,12 @@ python3 tests/acceptance.py
 | SEC-14 | Отправить один запрос с телом 17 000 байт | 413; сервис остаётся доступным |
 | SEC-15 | Зарегистрировать собственный тестовый профиль с безвредной XSS-строкой; открыть кабинет и оформление | Строка отображается как текст/значение поля; DOM-элемент из строки не создаётся, обработчик не выполняется |
 
-SEC-15 проверяется реальным браузером, а не одним ответом API: `tests/security-browser.js`. В строке используется только локальный маркер `window.__deskXss`; нет загрузки внешних ресурсов, чтения cookie или передачи данных третьим лицам. Проверка не является доказательством отсутствия XSS во всех возможных контекстах.
+SEC-15 проверяется реальным браузером, а не одним ответом API: `scripts/tests/security-browser.js`. В строке используется только локальный маркер `window.__deskXss`; нет загрузки внешних ресурсов, чтения cookie или передачи данных третьим лицам. Проверка не является доказательством отсутствия XSS во всех возможных контекстах.
 
 ## NET-01 / NET-02: сегменты и изменение правила
 
 ```sh
-python3 tests/network.py
+python3 scripts/tests/network.py
 ```
 
 Показать:
@@ -75,18 +75,18 @@ python3 tests/network.py
 5. после временного REJECT для этого соединения новая TCP-сессия не устанавливается;
 6. после возврата правил соединение снова устанавливается.
 
-Правило изменяется через `nsenter` **в пространстве сети контейнера API**, а не в firewall хоста. Восстановление выполняется через `finally` и `ops/firewall.sh`. На время проверки необходимого соединения магазин может кратковременно возвращать ошибку; запускать отдельно от пользовательской демонстрации оформления заказа.
+Правило изменяется через `nsenter` **в пространстве сети контейнера API**, а не в firewall хоста. Восстановление выполняется через `finally` и `scripts/firewall.sh`. На время проверки необходимого соединения магазин может кратковременно возвращать ошибку; запускать отдельно от пользовательской демонстрации оформления заказа.
 
-Дополнительно для устного объяснения показать таблицу сетей и полный список разрешений в `ops/firewall.sh`. Сам факт разных Docker-сетей без проверки доступности не является доказательством firewall-защиты.
+Дополнительно для устного объяснения показать таблицу сетей и полный список разрешений в `scripts/firewall.sh`. Сам факт разных Docker-сетей без проверки доступности не является доказательством firewall-защиты.
 
 ## REL-01 / REL-02: доказать отказоустойчивость
 
 Это отдельные испытания с временной недоступностью магазина и дополнительной памятью. Обычный `security.py` их не запускает.
 
 ```sh
-python3 tests/resilience.py
-python3 ops/failover-db.py
-python3 ops/failover-broker.py
+python3 scripts/tests/resilience.py
+python3 scripts/failover-db.py
+python3 scripts/failover-broker.py
 ```
 
 **БД:** зафиксировать применение WAL репликой, аварийно выключить primary магазина, повысить standby, проверить чтение и создание нового заказа/PDF. Затем вернуть основной режим с переносом новых данных. Показать измеренное время восстановления и UUID созданного после переключения заказа.
@@ -98,7 +98,7 @@ python3 ops/failover-broker.py
 ## REL-03: восстановить резервную копию
 
 ```sh
-python3 ops/backup.py
+python3 scripts/backup.py
 ```
 
 Показать созданный dump, SHA256 и пробное восстановление в `shop_restore_verify`. Проверить таблицы и наличие последнего заказа; временная БД удаляется после проверки. Живую БД не перезаписывать. Копия на том же VPS не защищает от потери самого VPS.
@@ -119,7 +119,7 @@ python3 ops/backup.py
 После успешного браузерного SEC-15 в результате есть `fixtureUserId`. Удаление только этого тестового покупателя без заказов:
 
 ```sh
-python3 tests/security.py --cleanup-browser-user <fixtureUserId>
+python3 scripts/tests/security.py --cleanup-browser-user <fixtureUserId>
 ```
 
 Команда дополнительно проверяет специальный префикс email, роль покупателя и отсутствие заказов; произвольного пользователя она не удаляет.
@@ -129,10 +129,10 @@ python3 tests/security.py --cleanup-browser-user <fixtureUserId>
 Нужны установленный Playwright и Chrome на рабочей машине; на VPS браузер и Node.js не устанавливаются.
 
 ```sh
-node tests/run-browser.cjs tests/browser-check.js evidence/browser-flow-v2.json
-node tests/run-browser.cjs tests/security-browser.js evidence/security-browser.json
-node tests/run-browser.cjs tests/browser-responsive.js evidence/browser-responsive-v2.json
-node tests/run-browser.cjs tests/browser-assets.js evidence/browser-assets-v2.json
+node scripts/tests/run-browser.cjs scripts/tests/browser-check.js evidence/browser-flow-v2.json
+node scripts/tests/run-browser.cjs scripts/tests/security-browser.js evidence/security-browser.json
+node scripts/tests/run-browser.cjs scripts/tests/browser-responsive.js evidence/browser-responsive-v2.json
+node scripts/tests/run-browser.cjs scripts/tests/browser-assets.js evidence/browser-assets-v2.json
 ```
 
 Если Playwright установлен вне проекта, передать путь модуля через `PLAYWRIGHT_MODULE`. Runner запускает чистый временный профиль и закрывает браузер после проверки. Пароли и cookie в отчёты не записываются. Все 19 ресурсов страницы должны загружаться без 429/503; лимиты API и статических файлов разделены, чтобы защита API не ломала обычный первый визит.
@@ -141,7 +141,7 @@ node tests/run-browser.cjs tests/browser-assets.js evidence/browser-assets-v2.js
 
 Для магазина разделены зоны API (5 запросов/с, burst 12) и статических файлов (20 запросов/с, burst 40). Это позволяет загрузить изображения и шрифты обычным первым визитом без ложных 429.
 
-`ops/edge-shop.py` меняет только собственные location `/shop`, `/shop/`, `/shop/api/`, проверяет сохранение остальных маршрутов, выполняет `nginx -t` и плавную перезагрузку. При ошибке конфигурация возвращается. Четыре локальных теста проверяют сохранение чужих маршрутов, повторяемость результата и отказ от изменения неожиданной конфигурации:
+`scripts/edge-shop.py` меняет только собственные location `/shop`, `/shop/`, `/shop/api/`, проверяет сохранение остальных маршрутов, выполняет `nginx -t` и плавную перезагрузку. При ошибке конфигурация возвращается. Четыре локальных теста проверяют сохранение чужих маршрутов, повторяемость результата и отказ от изменения неожиданной конфигурации:
 
 ```sh
 python3 -m unittest discover -s tests -p test_edge_shop.py -v

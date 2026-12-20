@@ -5,7 +5,7 @@ services:
   environment:
    PGPASSWORD: ${POSTGRES_PASSWORD}
   entrypoint: [/bin/sh, /standby.sh]
-  volumes: ['standbydata:/var/lib/postgresql/data', './ops/standby.sh:/standby.sh:ro']
+  volumes: ['standbydata:/var/lib/postgresql/data', './db/standby.sh:/standby.sh:ro']
   networks: {data: {ipv4_address: 172.30.92.11}}
   mem_limit: 160m
   cpus: 0.18
@@ -18,7 +18,7 @@ services:
   environment:
    RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
    RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: '+S 1:1 +A 2 +SDcpu 1 +SDio 1'
-  volumes: [rabbit2data:/var/lib/rabbitmq, './ops/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro']
+  volumes: [rabbit2data:/var/lib/rabbitmq, './rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro']
   networks: {events: {ipv4_address: 172.30.94.11}}
   mem_limit: 256m
   cpus: 0.18
@@ -31,7 +31,7 @@ services:
   environment:
    RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
    RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: '+S 1:1 +A 2 +SDcpu 1 +SDio 1'
-  volumes: [rabbit3data:/var/lib/rabbitmq, './ops/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro']
+  volumes: [rabbit3data:/var/lib/rabbitmq, './rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro']
   networks: {events: {ipv4_address: 172.30.94.12}}
   mem_limit: 256m
   cpus: 0.18

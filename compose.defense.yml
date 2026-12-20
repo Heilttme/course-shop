@@ -1,3 +1,5 @@
+name: quiet-desk-defense
+
 x-logging: &central-logs
   driver: gelf
   options:
@@ -8,8 +10,88 @@ x-logging: &central-logs
     cache-max-size: 5m
     cache-max-file: '2'
 
+x-firewall: &firewall
+  image: quiet-desk-init:local
+  pull_policy: never
+  cap_drop: [ALL]
+  cap_add: [NET_ADMIN]
+  security_opt: [no-new-privileges:true]
+  read_only: true
+  volumes: ['./scripts/firewall.sh:/rules.sh:ro']
+  entrypoint: [bash, /rules.sh, namespace]
+
 services:
+  tls-init:
+    image: quiet-desk-init:local
+    build: {context: ./scripts/init}
+    user: '${DEFENSE_UID:-1000}:${DEFENSE_GID:-1000}'
+    environment:
+      SHOP_ADMIN_CIDRS: ${SHOP_ADMIN_CIDRS:-}
+    volumes:
+      - ./secrets/defense:/project/secrets/defense
+      - ./api-gw-proxy/tls:/project/api-gw-proxy/tls:ro
+    network_mode: none
+    command: [bash, /project/api-gw-proxy/tls/init.sh]
+  database-init:
+    image: postgres:16-alpine
+    entrypoint: [psql, -X, -v, ON_ERROR_STOP=1, -d, postgres, -f, /init-db.sql]
+    environment:
+      PGHOST: 'postgres,standby'
+      PGUSER: shop
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGTARGETSESSIONATTRS: read-write
+      API_DB_PASSWORD: ${API_DB_PASSWORD}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD}
+      METRICS_DB_PASSWORD: ${METRICS_DB_PASSWORD}
+    networks: [data]
+    volumes:
+      - ./db/schema.sql:/schema.sql:ro
+      - ./db/init-db.sql:/init-db.sql:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      standby: {condition: service_healthy}
+  log-index-init:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.16
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        curl -fsS -X PUT http://elasticsearch:9200/_ilm/policy/quiet-desk-retention -H 'Content-Type: application/json' --data-binary @/config/index-policy.json
+        curl -fsS -X PUT http://elasticsearch:9200/_index_template/quiet-desk-logs -H 'Content-Type: application/json' --data-binary @/config/index-template.json
+    volumes: ['./monitoring/elk:/config:ro']
+    networks: [logs]
+    depends_on: {elasticsearch: {condition: service_healthy}}
+  firewall-waf:
+    <<: *firewall
+    network_mode: service:waf
+    depends_on: {waf: {condition: service_started, restart: true}}
+    command: [waf]
+  firewall-haproxy:
+    <<: *firewall
+    network_mode: service:haproxy
+    depends_on: {haproxy: {condition: service_started, restart: true}}
+    command: [haproxy]
+  firewall-web:
+    <<: *firewall
+    network_mode: service:web
+    depends_on: {web: {condition: service_started, restart: true}}
+    command: [web]
+  firewall-api:
+    <<: *firewall
+    network_mode: service:api
+    depends_on: {api: {condition: service_started, restart: true}}
+    command: [api]
+  firewall-api2:
+    <<: *firewall
+    network_mode: service:api2
+    depends_on: {api2: {condition: service_started, restart: true}}
+    command: [api2]
+  firewall-worker:
+    <<: *firewall
+    network_mode: service:worker
+    depends_on: {worker: {condition: service_started, restart: true}}
+    command: [worker]
   etcd:
+    depends_on: {logstash: {condition: service_healthy}}
     image: quay.io/coreos/etcd:v3.5.21
     command: [etcd, --name=etcd, --data-dir=/etcd-data, --listen-client-urls=http://0.0.0.0:2379, --advertise-client-urls=http://etcd:2379, --listen-peer-urls=http://0.0.0.0:2380, --initial-advertise-peer-urls=http://etcd:2380, --initial-cluster=etcd=http://etcd:2380]
     volumes: [etcddata:/etcd-data]
@@ -23,6 +105,7 @@ services:
     logging: *central-logs
   postgres:
     image: quiet-desk-patroni:local
+    build: {context: ./db/patroni}
     command: []
     cgroup_parent: !reset null
     environment:
@@ -37,10 +120,10 @@ services:
       PATRONI_POSTGRESQL_CONNECT_ADDRESS: 172.30.92.10:5432
       PATRONI_RESTAPI_CONNECT_ADDRESS: 172.30.92.10:8008
     volumes:
-      - ./ops/defense/postgres/patroni.yml:/etc/patroni/patroni.yml:ro
+      - ./db/patroni/patroni.yml:/etc/patroni/patroni.yml:ro
     networks:
       coordination: {}
-    depends_on: {etcd: {condition: service_healthy}}
+    depends_on: {etcd: {condition: service_healthy}, logstash: {condition: service_healthy}}
     healthcheck: &pg-health
       test: [CMD-SHELL, 'psql -U shop -d postgres -At -c "SELECT 1" >/dev/null']
       interval: 5s
@@ -64,27 +147,31 @@ services:
       PATRONI_RESTAPI_CONNECT_ADDRESS: 172.30.92.11:8008
     volumes: !override
       - patroni_standbydata:/var/lib/postgresql/data
-      - ./ops/defense/postgres/patroni.yml:/etc/patroni/patroni.yml:ro
+      - ./db/patroni/patroni.yml:/etc/patroni/patroni.yml:ro
     networks:
       coordination: {}
-    depends_on: {etcd: {condition: service_healthy}}
+    depends_on: {etcd: {condition: service_healthy}, logstash: {condition: service_healthy}}
     healthcheck: *pg-health
     restart: unless-stopped
     pids_limit: 96
     mem_limit: 320m
     logging: *central-logs
   redis:
+    depends_on: {logstash: {condition: service_healthy}}
     cgroup_parent: !reset null
     logging: *central-logs
   rabbit:
+    depends_on: {logstash: {condition: service_healthy}}
     cgroup_parent: !reset null
     logging: *central-logs
     volumes:
-      - ./ops/defense/rabbit-plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
   api:
     image: quiet-desk-defense:local
+    build: {context: ./backend}
     cgroup_parent: !reset null
     logging: *central-logs
+    depends_on: {database-init: {condition: service_completed_successfully}}
     environment:
       DATABASE_URL: postgresql://shop_api:${API_DB_PASSWORD:-}@postgres:5432,standby:5432/shop?target_session_attrs=read-write
     healthcheck: &api-health
@@ -97,6 +184,7 @@ services:
     image: quiet-desk-defense:local
     cgroup_parent: !reset null
     logging: *central-logs
+    depends_on: {database-init: {condition: service_completed_successfully}}
     environment:
       DATABASE_URL: postgresql://shop_api:${API_DB_PASSWORD:-}@postgres:5432,standby:5432/shop?target_session_attrs=read-write
     healthcheck: *api-health
@@ -115,14 +203,20 @@ services:
     networks: {observe: {}}
   web:
     image: quiet-desk-defense-web:local
+    build: {context: ./frontend}
     cgroup_parent: !reset null
     logging: *central-logs
     volumes: !reset []
     ports: !reset []
   haproxy:
     image: haproxy:3.2-alpine
-    depends_on: [api, api2, web]
-    volumes: ['./ops/defense/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro']
+    depends_on:
+      api: {condition: service_healthy}
+      api2: {condition: service_healthy}
+      firewall-api: {condition: service_completed_successfully}
+      firewall-api2: {condition: service_completed_successfully}
+      firewall-web: {condition: service_completed_successfully}
+    volumes: ['./api-gw-proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro']
     networks:
       front: {}
       edge: {ipv4_address: 172.30.95.11}
@@ -131,10 +225,12 @@ services:
     logging: *central-logs
   waf:
     image: openresty/openresty:1.27.1.2-0-alpine
-    depends_on: [haproxy]
+    depends_on:
+      tls-init: {condition: service_completed_successfully, restart: true}
+      firewall-haproxy: {condition: service_completed_successfully}
     command: [openresty, -c, /etc/quiet-desk/nginx.conf, -g, 'daemon off;']
     volumes:
-      - ./ops/defense/waf:/etc/quiet-desk:ro
+      - ./api-gw-proxy/waf:/etc/quiet-desk:ro
       - ./secrets/defense/tls:/tls:ro
     ports: ['127.0.0.1:18443:8443']
     networks:
@@ -142,15 +238,17 @@ services:
       observe: {}
     logging: *central-logs
   prometheus:
+    depends_on: {logstash: {condition: service_healthy}, firewall-worker: {condition: service_completed_successfully}}
     image: prom/prometheus:v3.5.0
     command: ['--config.file=/etc/prometheus/prometheus.yml', '--storage.tsdb.path=/prometheus', '--storage.tsdb.retention.time=7d', '--storage.tsdb.retention.size=512MB']
     volumes:
-      - ./ops/defense/monitoring:/etc/prometheus:ro
+      - ./monitoring/prometheus:/etc/prometheus:ro
       - prometheusdata:/prometheus
     ports: ['127.0.0.1:19090:9090']
     networks: [observe, front, events, coordination]
     logging: *central-logs
   grafana:
+    depends_on: {logstash: {condition: service_healthy}}
     image: grafana/grafana:12.1.0
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-}
@@ -158,13 +256,14 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: 'false'
       GF_PLUGINS_PREINSTALL_DISABLED: 'true'
     volumes:
-      - ./ops/defense/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./ops/defense/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafanadata:/var/lib/grafana
     ports: ['127.0.0.1:13000:3000']
     networks: [observe]
     logging: *central-logs
   postgres-exporter:
+    depends_on: {logstash: {condition: service_healthy}}
     image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
     environment:
       DATA_SOURCE_URI: postgres:5432/shop?sslmode=disable
@@ -173,6 +272,7 @@ services:
     networks: [observe, data]
     logging: *central-logs
   standby-exporter:
+    depends_on: {logstash: {condition: service_healthy}}
     image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
     environment:
       DATA_SOURCE_URI: standby:5432/shop?sslmode=disable
@@ -181,21 +281,25 @@ services:
     networks: [observe, data]
     logging: *central-logs
   redis-exporter:
+    depends_on: {logstash: {condition: service_healthy}}
     image: oliver006/redis_exporter:v1.76.0
     environment: {REDIS_ADDR: 'redis://redis:6379'}
     networks: [observe, cache]
     logging: *central-logs
   nginx-exporter:
+    depends_on: {logstash: {condition: service_healthy}}
     image: nginx/nginx-prometheus-exporter:1.4.2
     command: ['--nginx.scrape-uri=http://web:8082/stub_status']
     networks: [front, observe]
     logging: *central-logs
   waf-exporter:
+    depends_on: {logstash: {condition: service_healthy}, firewall-waf: {condition: service_completed_successfully}}
     image: nginx/nginx-prometheus-exporter:1.4.2
     command: ['--nginx.scrape-uri=http://waf:8082/stub_status']
     networks: [observe]
     logging: *central-logs
   node-exporter:
+    depends_on: {logstash: {condition: service_healthy}}
     image: prom/node-exporter:v1.9.1
     command: [--path.procfs=/host/proc, --path.sysfs=/host/sys, --collector.filesystem.mount-points-exclude=^/(proc|sys|dev|host)($|/)]
     volumes: [/proc:/host/proc:ro, /sys:/host/sys:ro]
@@ -225,9 +329,9 @@ services:
       PIPELINE_WORKERS: '1'
       PIPELINE_BATCH_SIZE: '50'
       XPACK_MONITORING_ENABLED: 'false'
-    depends_on: {elasticsearch: {condition: service_healthy}}
+    depends_on: {log-index-init: {condition: service_completed_successfully}}
     volumes:
-      - ./ops/defense/elk/pipeline.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+      - ./monitoring/elk/pipeline.conf:/usr/share/logstash/pipeline/logstash.conf:ro
       - logstashdata:/usr/share/logstash/data
     ports: ['127.0.0.1:12201:12201/udp']
     networks: [logs]
@@ -245,24 +349,26 @@ services:
       ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
       NODE_OPTIONS: --max-old-space-size=640
       TELEMETRY_OPTIN: 'false'
-    depends_on: {elasticsearch: {condition: service_healthy}}
+    depends_on: {logstash: {condition: service_healthy}}
     ports: ['127.0.0.1:15601:5601']
     volumes: [kibanadata:/usr/share/kibana/data]
     networks: [logs]
     mem_limit: 1152m
     logging: *central-logs
   security-events:
+    depends_on: {logstash: {condition: service_healthy}}
     image: python:3.12-slim
     command: [python, -u, /app/security_events.py]
     volumes:
-      - ./ops/defense/elk:/app:ro
+      - ./monitoring/elk:/app:ro
     networks: [logs, observe]
     logging: *central-logs
   alertmanager:
+    depends_on: {logstash: {condition: service_healthy}}
     image: prom/alertmanager:v0.28.1
     command: ['--config.file=/etc/alertmanager/alertmanager.yml', '--storage.path=/alertmanager']
     volumes:
-      - ./ops/defense/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/prometheus/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertdata:/alertmanager
     ports: ['127.0.0.1:19093:9093']
     networks: [observe]
@@ -270,7 +376,7 @@ services:
   k6:
     profiles: [check]
     image: grafana/k6:1.2.3
-    volumes: ['./tests/defense-load.js:/tests/load.js:ro']
+    volumes: ['./scripts/tests/defense-load.js:/tests/load.js:ro']
     networks: [load]
 
 networks:
@@ -283,7 +389,7 @@ networks:
 volumes:
   etcddata:
   pgdata:
-    name: ${DEFENSE_PG_VOLUME:-quiet-desk-defense_pgdata}
+    name: ${DEFENSE_PG_VOLUME:-${COMPOSE_PROJECT_NAME:-quiet-desk-defense}_pgdata}
   patroni_standbydata:
   documents: !override {}
   prometheusdata:

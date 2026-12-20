@@ -8,7 +8,7 @@
 ssh root@147.45.216.105
 cd /opt/quiet-desk
 curl -fsS https://15073.koara.live/shop/api/health
-python3 ops/validation.py broker
+python3 scripts/validation.py broker
 ```
 
 Скрипт временно поднимает `rabbit2` и `rabbit3`, добавляет их в quorum queue. Останавливает worker, создаёт заказ и дожидается подтверждённой публикации. Затем аварийно выключает исходный `rabbit`, запускает worker и проверяет PDF для накопленного и нового заказа.

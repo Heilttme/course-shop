@@ -1,0 +1,4 @@
+#!/bin/bash
+set -euo pipefail
+cd /opt/quiet-desk/monitoring
+exec ../docker compose --env-file monitor.env -f compose.yml --profile '*' "$@"

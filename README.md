@@ -8,6 +8,22 @@
 
 В Git публикуются код, иллюстрации, схемы и инструкции. Файлы окружения, секреты, локальные отчёты, пользовательские документы, резервные копии, собранные презентации и исходные макеты исключены. Материалы проекта и архивы хранятся отдельно на VPS в `/opt/quiet-desk-artifacts/latest/`. Результаты собственных проверок сохраняются в `evidence/`; порядок их получения описан в [evidence/README.md](evidence/README.md).
 
+## Структура проекта
+
+```text
+frontend/       HTML, CSS, JS, ресурсы, сборка и конфигурация Nginx
+backend/        FastAPI, worker PDF, Python-зависимости и Dockerfile
+api-gw-proxy/   HAProxy, OpenResty WAF и TLS
+rabbitmq/       настройки брокера и плагины
+db/             SQL-схема, инициализация, PostgreSQL и Patroni
+monitoring/     Prometheus, Grafana, ELK и серверный мониторинг
+scripts/        деплой, обслуживание, тесты (tests/) и сборка материалов (tools/)
+evidence/       локальные результаты проверок, презентации и макеты
+docs/           архитектура, эксплуатация, параметры обслуживания и защита
+```
+
+Файлы `compose*.yml` остаются в корне для обычных команд Docker Compose. Локальные каталоги `secrets/` и `backups/` содержат конфиденциальную конфигурацию и резервные копии.
+
 ## Устройство
 
 ```mermaid
@@ -36,47 +52,49 @@ Redis хранит только публичный каталог с TTL 30 се
 
 Локальная БД работает под управлением Patroni и etcd с двумя узлами PostgreSQL. При отказе primary синхронная реплика автоматически повышается. API и worker используют строку подключения с двумя адресами и выбирают узел, доступный для записи.
 
-[Запуск и демонстрация всех десяти этапов](docs/defense/README.md). [Интерактивные графы приложения](docs/defense/technical-flows.html). Стенд добавляет HAProxy с двумя API, TLS и WAF, Prometheus с Grafana и централизованные логи ELK с уведомлениями. Для него используются отдельные данные и порты.
+Для сборки, запуска и остановки используйте `docker compose build`, `docker compose up -d` и `docker compose down` после [первичной настройки локального `.env`](docs/defense/README.md#запуск-на-ноутбуке). [Демонстрация всех десяти этапов](docs/defense/README.md). [Интерактивные графы приложения](docs/defense/technical-flows.html). Стенд добавляет HAProxy с двумя API, TLS и WAF, Prometheus с Grafana и централизованные логи ELK с уведомлениями. Для него используются отдельные данные и порты.
 
 ## Развёртывание на текущем сервере
 
 Исходники и рабочий каталог: `/opt/quiet-desk`. Секреты: `.env` и `secrets/admin.txt`, права 0600. Не включать их в архив исходников или презентацию.
+
+При переносе действующего серверного checkout на новую структуру обновите пути `ExecStart` в установленных `course-guardian.service` и `course-shop-backup.service` на `/opt/quiet-desk/scripts/guardian.py` и `/opt/quiet-desk/scripts/backup.py` соответственно, затем выполните `systemctl daemon-reload`. Шаблоны для новой установки в `scripts/prepare.sh` и `scripts/install-runtime.sh` уже используют эти пути.
 
 Команды выполняются от root в `/opt/quiet-desk`:
 
 ```sh
 docker compose ps
 docker compose logs --tail 30 api worker
-bash ops/deploy.sh
+bash scripts/deploy.sh
 ```
 
 Отдельный деплой компонента:
 
 ```sh
-bash ops/deploy-api.sh         # сборка Python-образа и обновление только API
-bash ops/deploy-worker.sh      # сборка Python-образа и обновление только worker
-bash ops/deploy-frontend.sh    # проверка Nginx и обновление только web
-bash ops/deploy-postgres.sh    # применение конфигурации PostgreSQL с существующими данными
-bash ops/deploy-redis.sh       # применение конфигурации Redis
-bash ops/deploy-rabbitmq.sh    # применение конфигурации RabbitMQ с существующими данными
+bash scripts/deploy-api.sh         # сборка Python-образа и обновление только API
+bash scripts/deploy-worker.sh      # сборка Python-образа и обновление только worker
+bash scripts/deploy-frontend.sh    # проверка Nginx и обновление только web
+bash scripts/deploy-postgres.sh    # применение конфигурации PostgreSQL с существующими данными
+bash scripts/deploy-redis.sh       # применение конфигурации Redis
+bash scripts/deploy-rabbitmq.sh    # применение конфигурации RabbitMQ с существующими данными
 ```
 
-Полный деплой `bash ops/deploy.sh` вызывает эти скрипты последовательно: PostgreSQL → Redis → RabbitMQ → одна сборка образа → API → worker → frontend. `ops/release.sh` сохранён как совместимый вход в полный деплой. Скрипты работают с кодом на сервере; перенос исходников выполняется до их запуска.
+Полный деплой `bash scripts/deploy.sh` вызывает эти скрипты последовательно: PostgreSQL → Redis → RabbitMQ → одна сборка образа → API → worker → frontend. `scripts/release.sh` сохранён как совместимый вход в полный деплой. Скрипты работают с кодом на сервере; перенос исходников выполняется до их запуска.
 
 Перед запуском можно посмотреть план без изменений:
 
 ```sh
-bash ops/deploy.sh --dry-run
-bash ops/deploy-api.sh --dry-run
+bash scripts/deploy.sh --dry-run
+bash scripts/deploy-api.sh --dry-run
 ```
 
-API и worker обычно собирают образ сами. `--skip-build` использует уже собранный `quiet-desk:local`. Общий образ не означает общий перезапуск: отдельный скрипт обновляет только выбранный сервис. Контекст сборки создаётся во временной папке только из `Dockerfile`, `requirements.txt` и `app/`; Docker storage, секреты и артефакты туда не попадают. Сохраняются ограничения сборки: 384 MiB памяти и 40% одного CPU, группа `course.slice`.
+API и worker обычно собирают образ сами. `--skip-build` использует уже собранный `quiet-desk:local`. Общий образ не означает общий перезапуск: отдельный скрипт обновляет только выбранный сервис. Контекст сборки создаётся во временной папке только из `Dockerfile`, `requirements.txt` и `backend/app/`; Docker storage, секреты и артефакты туда не попадают. Сохраняются ограничения сборки: 384 MiB памяти и 40% одного CPU, группа `course.slice`.
 
 Все реальные запуски требуют подготовленный сервер, `.env`, работающий guardian, защищаемые службы, не менее 1400 MiB свободной RAM и 5 GiB диска. Параллельные деплои блокируются общим lock. После изменения контейнеров приложения заново применяются сетевые правила. Проверяются readiness API, наличие consumer у очереди worker, ответы frontend и состояние защищаемых служб. Неудачный деплой API/worker пытается вернуть предыдущий образ; ошибка полного деплоя после начала обновления приложения возвращает оба прежних образа. Это откат образов приложения, не данных БД или frontend-файлов.
 
-Инфраструктурные скрипты не удаляют volumes, не запускают `down` и не скачивают новые версии образов. Изменение конфигурации может пересоздать выбранный контейнер; Redis при этом теряет временный кэш. Для схемы/ролей БД есть явный флаг `bash ops/deploy-postgres.sh --init-db` (также доступен полному деплою). Он запускает существующую инициализацию, не является системой миграций.
+Инфраструктурные скрипты не удаляют volumes, не запускают `down` и не скачивают новые версии образов. Изменение конфигурации может пересоздать выбранный контейнер; Redis при этом теряет временный кэш. Для схемы/ролей БД есть явный флаг `bash scripts/deploy-postgres.sh --init-db` (также доступен полному деплою). Он запускает существующую инициализацию, не является системой миграций.
 
-Общий HTTPS-вход по умолчанию не меняется. Только при необходимости обновить маршруты магазина используйте `bash ops/deploy-frontend.sh --edge` или `bash ops/deploy.sh --edge`: этот флаг вызывает существующую настройку маршрутов `/shop/` и проверяемый reload общего Nginx. VPN и Roblox скрипты не перезапускают.
+Общий HTTPS-вход по умолчанию не меняется. Только при необходимости обновить маршруты магазина используйте `bash scripts/deploy-frontend.sh --edge` или `bash scripts/deploy.sh --edge`: этот флаг вызывает существующую настройку маршрутов `/shop/` и проверяемый reload общего Nginx. VPN и Roblox скрипты не перезапускают.
 
 ## Ограничения ресурсов и защита соседних сервисов
 
@@ -91,11 +109,11 @@ API и worker обычно собирают образ сами. `--skip-build` 
 ## Проверки
 
 ```sh
-python3 tests/acceptance.py
-python3 tests/network.py
-python3 tests/resilience.py
-python3 ops/backup.py
-python3 ops/report.py
+python3 scripts/tests/acceptance.py
+python3 scripts/tests/network.py
+python3 scripts/tests/resilience.py
+python3 scripts/backup.py
+python3 scripts/report.py
 ```
 
 `resilience.py` намеренно останавливает компоненты магазина. Не запускать во время пользовательской работы. Проверяет очереди при остановке worker, сохранение сессий/заказа при перезапуске API, работу каталога без Redis и доставку события после возврата RabbitMQ.
@@ -103,8 +121,8 @@ python3 ops/report.py
 Испытания отказоустойчивости требуют дополнительной памяти и создают короткую недоступность магазина:
 
 ```sh
-python3 ops/failover-db.py
-python3 ops/failover-broker.py
+python3 scripts/failover-db.py
+python3 scripts/failover-broker.py
 ```
 
 Для БД: streaming replica, ожидание применения WAL, SIGKILL primary, ручное повышение standby, перенастройка приложения, новый заказ/PDF, возврат с переносом всех данных. Исходная БД сохраняется под отдельным именем. Это **ручное**, а не автоматическое переключение. Перед повторным запуском скрипт проверяет, что приложение вернулось на основной PostgreSQL, и пересоздаёт только временную реплику из актуальных данных primary.
@@ -123,14 +141,14 @@ python3 ops/failover-broker.py
 |---|---|---|
 | 1 | Описание и прикладной сценарий магазина | README, работающий UI |
 | 2 | Frontend, API, worker; PostgreSQL, Redis, RabbitMQ; Compose | `compose.yml`, `/api/health` |
-| 3 | SQL-схема, CRUD, кэш, публикация/потребление событий | `app/schema.sql`, `acceptance.log`, `resilience.json` |
-| 4 | Сегменты, разрешения/запреты, поломка нужного соединения | `ops/firewall.sh`, `network.json` |
-| 5 | БД primary/standby, отказ узла брокера, backup/restore, параметры обслуживания | `database-failover.json`, `broker-failover.json`, `backup-restore.json`, `SERVICE.md` |
-| 6 | HAProxy, две API-реплики, нагрузка k6 | `tests/defense-load.js`, `evidence/defense-load.log` |
-| 7 | Управление ролями, IP ACL, TLS и ротация | `tests/defense.py`, `ops/defense/cert.sh` |
-| 8 | 10 запросов за 60 секунд, ограничения методов и типа содержимого | `ops/defense/waf/filter.lua`, `evidence/defense.json` |
-| 9 | Prometheus, метрики API и PDF, Grafana | `ops/defense/monitoring/`, `ops/defense/grafana/` |
-| 10 | Docker GELF, Logstash, Elasticsearch, Kibana и доставка алертов | `ops/defense/elk/`, `evidence/defense.json` |
+| 3 | SQL-схема, CRUD, кэш, публикация/потребление событий | `db/schema.sql`, `acceptance.log`, `resilience.json` |
+| 4 | Сегменты, разрешения/запреты, поломка нужного соединения | `scripts/firewall.sh`, `network.json` |
+| 5 | БД primary/standby, отказ узла брокера, backup/restore, параметры обслуживания | `database-failover.json`, `broker-failover.json`, `backup-restore.json`, `docs/SERVICE.md` |
+| 6 | HAProxy, две API-реплики, нагрузка k6 | `scripts/tests/defense-load.js`, `evidence/defense-load.log` |
+| 7 | Управление ролями, IP ACL, TLS и ротация | `scripts/tests/defense.py`, `api-gw-proxy/tls/cert.sh` |
+| 8 | 10 запросов за 60 секунд, ограничения методов и типа содержимого | `api-gw-proxy/waf/filter.lua`, `evidence/defense.json` |
+| 9 | Prometheus, метрики API и PDF, Grafana | `monitoring/prometheus/`, `monitoring/grafana/` |
+| 10 | Docker GELF, Logstash, Elasticsearch, Kibana и доставка алертов | `monitoring/elk/`, `evidence/defense.json` |
 
 Матрица функциональных и инфраструктурных проверок находится в `docs/OPERATIONS.md`. Ограничение частоты запросов Nginx не заменяет WAF или сетевой Anti-DDoS.
 
@@ -141,14 +159,14 @@ python3 ops/failover-broker.py
 Подробная матрица требований, предусловия, ожидаемые результаты, команды и пятиминутный сценарий демонстрации: [docs/security/README.md](docs/security/README.md).
 
 ```sh
-python3 tests/security.py
+python3 scripts/tests/security.py
 ```
 
-Обычный прогон использует собственные временные данные, ограничивает частоту запросов и не останавливает сервисы. Браузерная проверка XSS — `tests/security-browser.js`. Сетевые изменения и испытания отказов запускаются отдельно, как описано в матрице.
+Обычный прогон использует собственные временные данные, ограничивает частоту запросов и не останавливает сервисы. Браузерная проверка XSS — `scripts/tests/security-browser.js`. Сетевые изменения и испытания отказов запускаются отдельно, как описано в матрице.
 
 ## Интерфейс
 
-Версия 2: локальные Manrope и Cormorant Garamond, предметный визуал первого экрана, шесть SVG товаров, адаптивные каталог, корзина, заказы и управление. Все изображения и шрифты отдаются с этого сервера; внешние зависимости в браузере не добавлены. Конфигурация frontend Nginx находится в `ops/web-nginx/default.conf` и подключается директорией, чтобы обновление файла не оставляло старый inode в bind mount.
+Версия 2: локальные Manrope и Cormorant Garamond, предметный визуал первого экрана, шесть SVG товаров, адаптивные каталог, корзина, заказы и управление. Все изображения и шрифты отдаются с этого сервера; внешние зависимости в браузере не добавлены. Конфигурация frontend Nginx находится в `frontend/nginx/legacy/default.conf` и подключается директорией, чтобы обновление файла не оставляло старый inode в bind mount.
 
 Промпт и происхождение визуальных материалов: [docs/ASSETS.md](docs/ASSETS.md).
 
@@ -156,4 +174,4 @@ python3 tests/security.py
 
 `GET /shop/api/hello` — liveness без БД; `/api/health` — readiness с проверкой БД. В админке состояние обработки показывает доступность очереди, число потребителей и документы, ожидающие более 30 секунд. Эти данные помогают обнаружить задержки, а не только демонстрируют компоненты.
 
-`ops/validation.py` последовательно запускает этапы, сохраняет настоящие логи и сверяет защищаемые службы. `ops/release.sh` ограничивает ресурсы сборки и возвращает прежний образ приложения, если новая версия не проходит readiness.
+`scripts/validation.py` последовательно запускает этапы, сохраняет настоящие логи и сверяет защищаемые службы. `scripts/release.sh` ограничивает ресурсы сборки и возвращает прежний образ приложения, если новая версия не проходит readiness.

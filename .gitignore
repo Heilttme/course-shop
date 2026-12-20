@@ -28,7 +28,4 @@ secrets/
 /docs/course/
 /evidence/*
 !/evidence/README.md
-/frontend/materials/
-/presentation/
-
-/design/
+/frontend/public/materials/

@@ -42,7 +42,7 @@ services:
    RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
    RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
    RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: '+S 1:1 +A 2 +SDcpu 1 +SDio 1'
-  volumes: [rabbitdata:/var/lib/rabbitmq, './ops/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro']
+  volumes: [rabbitdata:/var/lib/rabbitmq, './rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro']
   networks: {events: {ipv4_address: 172.30.94.10}}
   mem_limit: 320m
   cpus: 0.18
@@ -84,7 +84,7 @@ services:
   cpus: 0.18
  web:
   image: nginx:1.28-alpine
-  volumes: ['./frontend:/usr/share/nginx/html:ro', './ops/web-nginx:/etc/nginx/conf.d:ro']
+  volumes: ['./frontend/public:/usr/share/nginx/html:ro', './frontend/nginx/legacy:/etc/nginx/conf.d:ro']
   ports: ['127.0.0.1:18080:80']
   networks: {front: {ipv4_address: 172.30.91.10}}
   depends_on: [api]

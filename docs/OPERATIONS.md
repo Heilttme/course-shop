@@ -9,21 +9,21 @@
 | 1: выбор и описание проекта | README; магазин вещей для рабочего стола | Каталог → корзина → заказ → PDF |
 | 2.1: hello-world | `GET /shop/api/hello` | Ответ `message: hello-world`; liveness без обращения к БД |
 | 2.2: отдельные front/back/действия | `web`, `api`, `worker` | `docker compose ps` |
-| 2.3: процедура запуска | `compose.yml`, `ops/deploy.sh`, `ops/release.sh` | Лог фактической сборки и деплоя |
+| 2.3: процедура запуска | `compose.yml`, `scripts/deploy.sh`, `scripts/release.sh` | Лог фактической сборки и деплоя |
 | 2.4: БД, кэш, брокер | PostgreSQL, Redis, RabbitMQ | Список контейнеров и проверки этапа 3 |
-| 3.1: INSERT/SELECT/UPDATE/DELETE | Административный CRUD товаров, заказы | `tests/course.py`, временный товар создаётся, читается, меняется, удаляется |
-| 3.2: SQL-файл | `app/schema.sql` | Таблицы users, products, orders, order_items, outbox, sessions, audit |
+| 3.1: INSERT/SELECT/UPDATE/DELETE | Административный CRUD товаров, заказы | `scripts/tests/course.py`, временный товар создаётся, читается, меняется, удаляется |
+| 3.2: SQL-файл | `db/schema.sql` | Таблицы users, products, orders, order_items, outbox, sessions, audit |
 | 3.3: чтение/запись кэша | `GET /products`, инвалидация при CRUD | MISS → HIT; изменение цены → MISS с новой ценой → HIT |
 | 3.4: публикация/потребление | Заказ и outbox → publisher confirm → RabbitMQ → worker → PDF | Проверка published_at, события document_ready, скачивание настоящего PDF |
 | 4.1: описание сегментов | Таблица ниже, `compose.yml` | front/data/cache/events |
-| 4.2: контроль связности | `ops/firewall.sh` | OUTPUT default DROP в собственных сетевых пространствах контейнеров |
+| 4.2: контроль связности | `scripts/firewall.sh` | OUTPUT default DROP в собственных сетевых пространствах контейнеров |
 | 4.3: все разрешения и запреты | `evidence/firewall-rules.txt` | Снимок фактического `iptables -S` для web/API/worker |
-| 4.4: разрешённое проходит, запрещённое нет | `tests/network.py` | web→API проходит; web→БД и worker→Redis запрещены |
+| 4.4: разрешённое проходит, запрещённое нет | `scripts/tests/network.py` | web→API проходит; web→БД и worker→Redis запрещены |
 | 4.5: запрет легитимного соединения вызывает ошибку | Временный REJECT API→БД | Реальная ошибка socket в JSON; finally возвращает правила; соединение снова работает |
-| 5.1: авария primary и standby | `ops/failover-db.py` | SIGKILL primary; promotion; заказ/PDF на standby; возврат с сохранением нового заказа |
-| 5.2: авария брокера | `ops/failover-broker.py` | Исходный узел выключен; подтверждённое и новое сообщение обрабатываются двумя оставшимися узлами |
-| 5.3: backup/restore | `ops/backup.py` | Восстановление в отдельную проверочную БД; последний заказ найден |
-| 5: параметры обслуживания и обоснование | `SERVICE.md` | SLO/SLI/RTO/RPO, измерения восстановления, цели MTTR/MTBF |
+| 5.1: авария primary и standby | `scripts/failover-db.py` | SIGKILL primary; promotion; заказ/PDF на standby; возврат с сохранением нового заказа |
+| 5.2: авария брокера | `scripts/failover-broker.py` | Исходный узел выключен; подтверждённое и новое сообщение обрабатываются двумя оставшимися узлами |
+| 5.3: backup/restore | `scripts/backup.py` | Восстановление в отдельную проверочную БД; последний заказ найден |
+| 5: параметры обслуживания и обоснование | `docs/SERVICE.md` | SLO/SLI/RTO/RPO, измерения восстановления, цели MTTR/MTBF |
 
 В обычном режиме работают одна БД и один брокер. Дополнительные standby и два узла quorum queue включаются для явно запускаемой демонстрации отказоустойчивости и затем выключаются. Это не обещание постоянной высокой доступности на одном VPS.
 
@@ -47,20 +47,20 @@ DNS Docker разрешён отдельно; остальные исходящ�
 ```sh
 docker compose ps
 curl -fsS https://15073.koara.live/shop/api/hello
-python3 ops/validation.py components
-python3 ops/validation.py network
+python3 scripts/validation.py components
+python3 scripts/validation.py network
 ```
 
 Повторная сборка/деплой:
 
 ```sh
-python3 ops/validation.py build
+python3 scripts/validation.py build
 ```
 
 Отдельные испытания с краткой недоступностью магазина:
 
 ```sh
-python3 ops/validation.py resilience database broker backup
+python3 scripts/validation.py resilience database broker backup
 ```
 
 Каждый этап оставляет настоящий командный лог `evidence/validation-<phase>.log`. Координатор проверяет запас RAM, состояние защищаемых служб до/после каждого этапа, исключает одновременный запуск двух своих прогонов. Ограничения контейнеров и постоянный guardian действуют независимо.

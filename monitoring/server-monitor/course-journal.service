@@ -1,0 +1,23 @@
+[Unit]
+Description=Quiet Desk journal and incident notifications
+After=course-docker.service
+PartOf=course-docker.service
+
+[Service]
+WorkingDirectory=/opt/quiet-desk/monitoring
+EnvironmentFile=/opt/quiet-desk/monitoring/monitor.env
+ExecStart=/usr/bin/python3 -u monitor.py
+Restart=on-failure
+RestartSec=10
+MemoryMax=112M
+CPUQuota=10%
+Slice=course.slice
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/quiet-desk/monitoring
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

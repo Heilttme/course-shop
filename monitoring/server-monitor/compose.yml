@@ -1,0 +1,130 @@
+name: quiet-monitor
+x-common: &common
+  cgroup_parent: course.slice
+  cpus: 0.45
+  oom_score_adj: 900
+  restart: unless-stopped
+  logging:
+    driver: local
+    options: {max-size: 4m, max-file: '2'}
+services:
+  splunk:
+    <<: *common
+    image: splunk/splunk:10.0.2
+    profiles: [splunk]
+    environment:
+      SPLUNK_START_ARGS: ${SPLUNK_START_ARGS:?}
+      SPLUNK_GENERAL_TERMS: ${SPLUNK_GENERAL_TERMS:?}
+      SPLUNK_PASSWORD: ${SPLUNK_PASSWORD:?}
+      SPLUNK_HEC_TOKEN: ${SPLUNK_HEC_TOKEN:?}
+    ports: ['127.0.0.1:18000:8000','127.0.0.1:18088:8088','127.0.0.1:18089:8089']
+    volumes: [splunketc:/opt/splunk/etc, splunkvar:/opt/splunk/var]
+    cpus: 0.62
+    mem_limit: 1376m
+  mongo:
+    <<: *common
+    image: mongo:7.0
+    profiles: [graylog]
+    command: [mongod, --wiredTigerCacheSizeGB, '0.25', --quiet]
+    mem_limit: 224m
+    volumes: [mongo:/data/db]
+  opensearch:
+    <<: *common
+    image: opensearchproject/opensearch:2.19.3
+    profiles: [graylog]
+    environment:
+      discovery.type: single-node
+      DISABLE_INSTALL_DEMO_CONFIG: 'true'
+      DISABLE_SECURITY_PLUGIN: 'true'
+      node.store.allow_mmap: 'false'
+      OPENSEARCH_JAVA_OPTS: -Xms128m -Xmx224m -XX:ActiveProcessorCount=1 -XX:MaxDirectMemorySize=96m
+    volumes: [opensearch:/usr/share/opensearch/data]
+    mem_limit: 600m
+    healthcheck:
+      test: [CMD-SHELL, 'curl -fsS localhost:9200/_cluster/health | grep -Eq "yellow|green"']
+      interval: 15s
+      timeout: 8s
+      retries: 30
+  graylog:
+    <<: *common
+    image: graylog/graylog:6.3
+    profiles: [graylog]
+    environment:
+      GRAYLOG_PASSWORD_SECRET: ${GRAYLOG_PASSWORD_SECRET:?}
+      GRAYLOG_ROOT_PASSWORD_SHA2: ${GRAYLOG_ROOT_PASSWORD_SHA2:?}
+      GRAYLOG_HTTP_EXTERNAL_URI: http://127.0.0.1:19000/
+      GRAYLOG_MONGODB_URI: mongodb://mongo:27017/graylog
+      GRAYLOG_ELASTICSEARCH_HOSTS: http://opensearch:9200
+      GRAYLOG_SERVER_JAVA_OPTS: -Xms128m -Xmx256m -XX:ActiveProcessorCount=1 -XX:MaxDirectMemorySize=96m
+      GRAYLOG_MESSAGE_JOURNAL_MAX_SIZE: 512mb
+      GRAYLOG_TELEMETRY_ENABLED: 'false'
+      GRAYLOG_PROCESSBUFFER_PROCESSORS: '1'
+      GRAYLOG_OUTPUTBUFFER_PROCESSORS: '1'
+    ports: ['127.0.0.1:19000:9000','127.0.0.1:12203:12203']
+    volumes: [graystore:/usr/share/graylog/data]
+    depends_on:
+      mongo: {condition: service_started}
+      opensearch: {condition: service_healthy}
+    mem_limit: 680m
+  elasticsearch:
+    <<: *common
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.16
+    profiles: [elk]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: 'false'
+      xpack.ml.enabled: 'false'
+      ingest.geoip.downloader.enabled: 'false'
+      node.store.allow_mmap: 'false'
+      ES_JAVA_OPTS: -Xms192m -Xmx192m -XX:ActiveProcessorCount=1 -XX:MaxDirectMemorySize=96m
+    volumes: [elasticdata:/usr/share/elasticsearch/data]
+    ports: ['127.0.0.1:19200:9200']
+    mem_limit: 600m
+    healthcheck:
+      test: [CMD-SHELL, 'curl -fsS localhost:9200/_cluster/health | grep -Eq "yellow|green"']
+      interval: 15s
+      timeout: 8s
+      retries: 30
+  logstash:
+    <<: *common
+    image: docker.elastic.co/logstash/logstash:8.19.16
+    profiles: [elk]
+    environment:
+      LS_JAVA_OPTS: -Xms128m -Xmx192m -XX:ActiveProcessorCount=1 -XX:MaxDirectMemorySize=64m
+      XPACK_MONITORING_ENABLED: 'false'
+      PIPELINE_WORKERS: '1'
+      PIPELINE_BATCH_SIZE: '25'
+    depends_on: {elasticsearch: {condition: service_healthy}}
+    volumes: ['./pipeline.conf:/usr/share/logstash/pipeline/logstash.conf:ro']
+    ports: ['127.0.0.1:15044:5044']
+    mem_limit: 540m
+  kibana:
+    <<: *common
+    image: docker.elastic.co/kibana/kibana:8.19.16
+    profiles: [elk]
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+      NODE_OPTIONS: --max-old-space-size=480
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_KEY:?}
+      XPACK_ML_ENABLED: 'false'
+      XPACK_APM_ENABLED: 'false'
+      XPACK_SECURITYSOLUTION_ENABLED: 'false'
+      XPACK_SCREENSHOTTING_ENABLED: 'false'
+      TELEMETRY_OPTIN: 'false'
+      XPACK_REPORTING_ENABLED: 'false'
+    depends_on: {elasticsearch: {condition: service_healthy}}
+    ports: ['127.0.0.1:15601:5601']
+    volumes: [kibanadata:/usr/share/kibana/data]
+    mem_limit: 680m
+networks:
+  default:
+    ipam:
+      config: [{subnet: 172.30.99.0/24}]
+volumes:
+  splunketc: {}
+  splunkvar: {}
+  mongo: {}
+  graystore: {}
+  opensearch: {}
+  elasticdata: {}
+  kibanadata: {}
