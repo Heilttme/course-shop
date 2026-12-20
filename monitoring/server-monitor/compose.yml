@@ -2,6 +2,7 @@ name: quiet-monitor
 x-common: &common
   cgroup_parent: course.slice
   cpus: 0.45
+  cpu_shares: 1024
   oom_score_adj: 900
   restart: unless-stopped
   logging:
@@ -79,7 +80,7 @@ services:
       ES_JAVA_OPTS: -Xms192m -Xmx192m -XX:ActiveProcessorCount=1 -XX:MaxDirectMemorySize=96m
     volumes: [elasticdata:/usr/share/elasticsearch/data]
     ports: ['127.0.0.1:19200:9200']
-    mem_limit: 600m
+    mem_limit: 768m
     healthcheck:
       test: [CMD-SHELL, 'curl -fsS localhost:9200/_cluster/health | grep -Eq "yellow|green"']
       interval: 15s

@@ -17,6 +17,10 @@ for svc in "${services[@]}"; do
   image=$(./dc config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$svc")
   ../docker image inspect "$image" >/dev/null
 done
+if [[ $1 == elk ]]; then
+  if [[ -e elk.enabled ]]; then mv elk.enabled elk.paused; fi
+  if [[ -e elk.direct ]]; then mv elk.direct elk.previous; fi
+fi
 for group in splunk graylog elk; do
   if [[ "$group" != "$1" && -e "$group.enabled" ]]; then
     mv "$group.enabled" "$group.paused"
@@ -42,7 +46,29 @@ wait_ready() {
   return 1
 }
 wait_ready "$1"
-if [[ $1 == elk ]]; then wait_ready kibana; fi
+if [[ $1 == elk ]]; then
+  python3 - <<'CHECK'
+from targets import api, sqlite3, time
+db = sqlite3.connect("journal.db")
+from urllib.request import urlopen
+start = db.execute("SELECT coalesce(max(id),0) FROM events").fetchone()[0]
+with urlopen('http://127.0.0.1:18080/api/hello',timeout=5) as response:
+    if response.status != 200:
+        raise SystemExit('Shop probe failed')
+for _ in range(120):
+    cursor = db.execute("SELECT last_id FROM cursor WHERE name='elk'").fetchone()
+    latest = db.execute("SELECT min(id) FROM events WHERE id>? AND component='web' AND message LIKE '%/api/hello HTTP 200%'", (start,)).fetchone()[0]
+    if latest and cursor and cursor[0] >= latest:
+        result = api('elk','/quiet-shop-*/_search',{'query':{'ids':{'values':[str(latest)]}},'_source':False})
+        if result['hits']['hits']:
+            print('Logstash indexed', latest)
+            break
+    time.sleep(5)
+else:
+    raise SystemExit('Logstash delivery timeout')
+CHECK
+  wait_ready kibana
+fi
 for i in {1..60}; do
   if python3 targets.py verify "$1" 2>verify-error.log; then exit 0; fi
   sleep 5

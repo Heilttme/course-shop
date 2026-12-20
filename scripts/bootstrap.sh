@@ -22,8 +22,8 @@ CPUWeight=10
 IOWeight=10
 IOReadBandwidthMax=/dev/vda 8M
 IOWriteBandwidthMax=/dev/vda 4M
-MemoryHigh=1700M
-MemoryMax=2100M
+MemoryHigh=2400M
+MemoryMax=3072M
 TasksMax=768
 UNIT
 if [ ! -x /opt/quiet-desk/bin/docker ]; then

@@ -6,11 +6,13 @@ from pathlib import Path
 import re
 import sqlite3
 import ssl
-import subprocess
+import socket
+import struct
+from http.client import HTTPConnection, HTTPException
 import time
 from urllib.request import Request, urlopen
 
-ROOT = Path('/opt/quiet-desk')
+SOCKET = '/run/quiet-desk-docker.sock'
 SERVICES = ('web', 'api', 'worker', 'postgres', 'redis', 'rabbit')
 DB = sqlite3.connect('journal.db', timeout=10)
 DB.executescript('''
@@ -47,19 +49,53 @@ def record(service, when, line):
                (service, when, line[:2048], status))
 
 
-def collect(service):
-    last = DB.execute('SELECT max(stamp) FROM events WHERE component=?', (service,)).fetchone()[0]
-    args = ['--since', last] if last else ['--tail', '100']
-    proc = subprocess.Popen([ROOT / 'docker', 'logs', '--timestamps', *args, f'quiet-desk-{service}-1'],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
-    with proc:
-        for line in proc.stdout:
-            when, _, message = line.rstrip().partition(' ')
-            if when == last:
-                continue
-            if re.fullmatch(r'\d{4}-\d\d-\d\dT[0-9:.]+Z', when):
-                record(service, when, message)
-    return proc.returncode == 0
+class DockerConnection(HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(SOCKET)
+
+
+def stream_logs(conn, service, last):
+    query = 'stdout=1&stderr=1&timestamps=1'
+    if last:
+        seconds = int(dt.datetime.fromisoformat(last[:19]).replace(tzinfo=UTC).timestamp())
+        query += f'&since={seconds}.{last[20:29]}'
+    else:
+        query += '&tail=100'
+    conn.request('GET', f'/containers/quiet-desk-{service}-1/logs?{query}')
+    with conn.getresponse() as response:
+        if response.status != 200:
+            raise OSError(f'Docker logs HTTP {response.status}')
+        # Docker multiplexes stdout and stderr with an eight-byte frame header.
+        while header := response.read(8):
+            stream, size = struct.unpack('>BxxxI', header)
+            if stream not in (1, 2) or size > 4 * 1024 * 1024:
+                raise ValueError('Invalid Docker log frame')
+            data = response.read(size)
+            if len(data) != size:
+                raise OSError('Incomplete Docker log frame')
+            for line in data.decode(errors='replace').splitlines():
+                when, _, message = line.rstrip().partition(' ')
+                if when != last and re.fullmatch(r'\d{4}-\d\d-\d\dT[0-9:.]+Z', when):
+                    yield when, message
+
+
+def collect_all():
+    missing = []
+    conn = DockerConnection('localhost', timeout=4)
+    try:
+        for service in SERVICES:
+            last = DB.execute('SELECT max(stamp) FROM events WHERE component=?', (service,)).fetchone()[0]
+            try:
+                for when, message in stream_logs(conn, service, last):
+                    record(service, when, message)
+            except (OSError, HTTPException, ValueError, struct.error):
+                conn.close()
+                missing.append(service)
+    finally:
+        conn.close()
+    return missing
 
 
 def notify(name, severity, active, detail):
@@ -108,6 +144,18 @@ def deliver(name, rows):
             payload = dict(version='1.1', host=e['component'], short_message=e['message'] or '(empty)',
                            _component=e['component'], _record_id=e['record_id'], _observed_at=e['observed_at'])
             post('http://127.0.0.1:12203/gelf', json.dumps(payload).encode())
+    elif name == 'elk' and Path('elk.direct').exists():
+        now = dt.datetime.now(UTC)
+        lines = []
+        for event in events:
+            event['@timestamp'] = now.isoformat()
+            if event['component'] == 'alerts':
+                event['shop_alert'] = json.loads(event['message'])
+            lines.extend([json.dumps({'index':{'_id':str(event['record_id'])}}), json.dumps(event)])
+        url = 'http://127.0.0.1:19200/quiet-shop-' + now.strftime('%Y.%m.%d') + '/_bulk'
+        reply = post(url, ('\n'.join(lines)+'\n').encode(), {'Content-Type':'application/x-ndjson'})
+        if json.loads(reply)['errors']:
+            raise RuntimeError('Elasticsearch rejected events')
     elif name == 'elk':
         post('http://127.0.0.1:15044/', json.dumps(events).encode())
 
@@ -128,7 +176,7 @@ def run():
     while True:
         if time.monotonic() >= next_scan:
             with DB:
-                missing = [s for s in SERVICES if not collect(s)]
+                missing = collect_all()
                 notify('ShopJournalUnavailable', 'warning', bool(missing), missing)
                 check('http://127.0.0.1:18080/api/hello')
                 if DB.execute('SELECT count(*) FROM events').fetchone()[0] > 101000:
@@ -145,7 +193,7 @@ def run():
                 if name not in failed:
                     print('<3>delivery failed', name, type(exc).__name__, getattr(exc,'code',''), flush=True)
                 failed.add(name)
-        time.sleep(0.1 if busy else 3)
+        time.sleep(min(0.1 if busy else 3, max(0, next_scan - time.monotonic())))
 
 
 if __name__ == '__main__':
