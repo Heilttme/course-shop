@@ -14,7 +14,8 @@ import redis
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 log = logging.getLogger('shop')
 pool = ConnectionPool(os.environ['DATABASE_URL'], min_size=1, max_size=4,
-                      timeout=4, kwargs={'row_factory': dict_row, 'connect_timeout': 3}, open=False)
+                      timeout=4, kwargs={'row_factory': dict_row, 'connect_timeout': 3},
+                      check=ConnectionPool.check_connection, open=False)
 cache = redis.Redis.from_url(os.environ.get('REDIS_URL', 'redis://127.0.0.1:6379/0'), socket_connect_timeout=1, socket_timeout=1, decode_responses=True)
 DOCUMENTS = Path(os.environ.get('DOCUMENTS_DIR', '/documents'))
 QUEUE = 'shop.documents'

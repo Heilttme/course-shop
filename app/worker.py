@@ -4,6 +4,7 @@ import time
 from html import escape
 from pathlib import Path
 
+from prometheus_client import start_http_server
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -12,6 +13,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
 from app.common import DOCUMENTS, QUEUE, audit, broker, log, pool
+from app.metrics import READY_DOCUMENTS
 
 
 def money(cents):
@@ -52,6 +54,7 @@ def handle(channel, method, properties, body):
     try:
         import uuid
         oid = uuid.UUID(json.loads(body)['order_id'])
+        generated = False
         with pool.connection() as conn:
             row = conn.execute('SELECT * FROM orders WHERE id=%s FOR UPDATE', (oid,)).fetchone()
             if not row:
@@ -65,6 +68,9 @@ def handle(channel, method, properties, body):
                 os.replace(tmp, path)
                 conn.execute("UPDATE orders SET status='document_ready',document_name=%s WHERE id=%s", (path.name, oid))
                 audit(conn, 'document_ready', row['user_id'], str(oid))
+                generated = True
+        if generated:
+            READY_DOCUMENTS.inc()
         channel.basic_ack(method.delivery_tag)
     except (ValueError, KeyError, json.JSONDecodeError):
         log.warning('invalid_message')
@@ -78,6 +84,8 @@ def handle(channel, method, properties, body):
 def main():
     pool.open(wait=True, timeout=30)
     DOCUMENTS.mkdir(exist_ok=True)
+    if os.environ.get('WORKER_METRICS_PORT'):
+        start_http_server(int(os.environ['WORKER_METRICS_PORT']))
     while True:
         connection = None
         try:

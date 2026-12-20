@@ -1,0 +1,27 @@
+groups:
+  - name: quiet-desk-security
+    rules:
+      - alert: ShopGatewayServerErrors
+        expr: shop_security_events_last_2m{event="failed"} > 0
+        for: 5s
+        labels: {severity: critical}
+        annotations:
+          summary: 'WAF recorded a storefront HTTP 5xx in the last two minutes'
+      - alert: ShopPolicyBlocks
+        expr: shop_security_events_last_2m{event="denied"} >= 3
+        for: 5s
+        labels: {severity: warning}
+        annotations:
+          summary: 'WAF blocked at least three requests in the last two minutes'
+      - alert: ShopSecurityTelemetryUnavailable
+        expr: up{job="security-events"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: 'Security events cannot be queried from Elasticsearch'
+      - alert: ShopLogComponentUnavailable
+        expr: shop_log_component_up == 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: 'A component of the log pipeline is unavailable'

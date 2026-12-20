@@ -1,0 +1,43 @@
+scope: quiet-desk-postgres
+namespace: /quiet-desk/
+restapi:
+  listen: 0.0.0.0:8008
+etcd3:
+  hosts: etcd:2379
+bootstrap:
+  dcs:
+    ttl: 20
+    loop_wait: 3
+    retry_timeout: 5
+    maximum_lag_on_failover: 1048576
+    synchronous_mode: true
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+        shared_buffers: 32MB
+        max_connections: 30
+        work_mem: 2MB
+        wal_level: replica
+        max_wal_senders: 5
+        max_replication_slots: 5
+        wal_log_hints: 'on'
+      pg_hba:
+        - local all all trust
+        - host all all 127.0.0.1/32 scram-sha-256
+        - host replication shop_repl 127.0.0.1/32 scram-sha-256
+        - host all all 172.30.92.0/24 scram-sha-256
+        - host replication shop_repl 172.30.92.0/24 scram-sha-256
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+postgresql:
+  listen: 0.0.0.0:5432
+  data_dir: /var/lib/postgresql/data
+  bin_dir: /usr/local/bin
+  pg_hba:
+    - local all all trust
+    - host all all 127.0.0.1/32 scram-sha-256
+    - host replication shop_repl 127.0.0.1/32 scram-sha-256
+    - host all all 172.30.92.0/24 scram-sha-256
+    - host replication shop_repl 172.30.92.0/24 scram-sha-256

@@ -4,3 +4,16 @@
 !app
 !app/**
 app/__pycache__
+!frontend/
+!frontend/index.html
+!frontend/app.js
+!frontend/style.css
+!frontend/fonts.css
+!frontend/assets/
+!frontend/assets/**
+!ops/
+!ops/defense/
+!ops/defense/web/
+!ops/defense/web/*
+!ops/defense/postgres/
+!ops/defense/postgres/*

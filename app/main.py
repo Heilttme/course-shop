@@ -9,14 +9,17 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 
 import pika
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, field_validator
 from psycopg.types.json import Jsonb
 
 from app.common import DOCUMENTS, QUEUE, audit, broker, cache, log, password_hash, password_matches, pool
+from app.metrics import CATALOG_READS, HTTP_DURATION, HTTP_REQUESTS, PUBLISHED_EVENTS
 
 BASE = '/shop'
 ORIGIN = os.environ.get('PUBLIC_ORIGIN', 'https://15073.koara.live')
@@ -27,6 +30,7 @@ DUMMY_HASH = password_hash(secrets.token_urlsafe(20))
 def initialize():
     pool.open(wait=True, timeout=20)
     with pool.connection() as conn:
+        conn.execute('SELECT pg_advisory_xact_lock(323480, 1)')
         email = os.environ['ADMIN_EMAIL']
         conn.execute('INSERT INTO users(email,name,password_hash,role) VALUES(%s,%s,%s,%s) ON CONFLICT(email) DO NOTHING',
                      (email, 'Администратор', password_hash(os.environ['ADMIN_PASSWORD']), 'admin'))
@@ -48,17 +52,17 @@ def dispatch():
         connection = None
         try:
             with pool.connection() as conn:
-                pending = conn.execute('SELECT id,order_id FROM outbox WHERE published_at IS NULL ORDER BY id LIMIT 10').fetchall()
-            if not pending:
-                continue
-            connection, channel = broker()
-            channel.confirm_delivery()
-            for row in pending:
-                channel.basic_publish(exchange='', routing_key=QUEUE,
-                    body=json.dumps({'order_id': str(row['order_id'])}), mandatory=True,
-                    properties=pika.BasicProperties(delivery_mode=2, content_type='application/json', message_id=str(row['order_id'])))
-                with pool.connection() as conn:
+                pending = conn.execute('SELECT id,order_id FROM outbox WHERE published_at IS NULL ORDER BY id LIMIT 10 FOR UPDATE SKIP LOCKED').fetchall()
+                if not pending:
+                    continue
+                connection, channel = broker()
+                channel.confirm_delivery()
+                for row in pending:
+                    channel.basic_publish(exchange='', routing_key=QUEUE,
+                        body=json.dumps({'order_id': str(row['order_id'])}), mandatory=True,
+                        properties=pika.BasicProperties(delivery_mode=2, content_type='application/json', message_id=str(row['order_id'])))
                     conn.execute('UPDATE outbox SET published_at=now(),attempts=attempts+1 WHERE id=%s', (row['id'],))
+                    PUBLISHED_EVENTS.inc()
         except Exception as exc:
             log.warning('outbox_retry %s', type(exc).__name__)
         finally:
@@ -69,12 +73,15 @@ def dispatch():
 @asynccontextmanager
 async def lifespan(app):
     initialize()
+    stop.clear()
     t = threading.Thread(target=dispatch, daemon=True)
     t.start()
-    yield
-    stop.set()
-    t.join(timeout=6)
-    pool.close()
+    try:
+        yield
+    finally:
+        stop.set()
+        t.join(timeout=6)
+        pool.close()
 
 
 app = FastAPI(title='Тихий стол', docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -82,6 +89,7 @@ app = FastAPI(title='Тихий стол', docs_url=None, redoc_url=None, openap
 
 @app.middleware('http')
 async def guards(request: Request, call_next):
+    started = time.monotonic()
     if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
         if request.headers.get('x-shop-request') != '1' or request.headers.get('origin', ORIGIN) != ORIGIN:
             return JSONResponse({'detail': 'Недопустимый источник запроса'}, status_code=403)
@@ -92,6 +100,11 @@ async def guards(request: Request, call_next):
     except Exception as exc:
         log.exception('request_failed %s', type(exc).__name__)
         response = JSONResponse({'detail': 'Сервис временно недоступен. Попробуйте ещё раз.'}, status_code=503)
+    if request.url.path.startswith('/api/'):
+        route = getattr(request.scope.get('route'), 'path', 'unmatched')
+        method = request.method if request.method in ('GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'OPTIONS') else 'other'
+        HTTP_REQUESTS.labels(method, route, response.status_code).inc()
+        HTTP_DURATION.labels(route).observe(time.monotonic() - started)
     response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     return response
@@ -169,6 +182,11 @@ def health():
     return {'status': 'ok', 'service': 'quiet-desk'}
 
 
+@app.get('/metrics')
+def metrics():
+    return Response(generate_latest(), headers={'Content-Type': CONTENT_TYPE_LATEST})
+
+
 @app.post('/api/auth/register', status_code=201)
 def register(body: Registration, request: Request, response: Response):
     email = email_checked(body.email)
@@ -237,6 +255,7 @@ def products(response: Response):
         if value:
             cache.incr('stats:cache_hits')
             response.headers['X-Catalog-Cache'] = 'HIT'
+            CATALOG_READS.labels('redis').inc()
             return json.loads(value)
     except Exception:
         pass
@@ -249,6 +268,7 @@ def products(response: Response):
     except Exception:
         pass
     response.headers['X-Catalog-Cache'] = 'MISS'
+    CATALOG_READS.labels('postgres').inc()
     return value
 
 
@@ -392,6 +412,37 @@ def document(oid: uuid.UUID, user=Depends(current_user)):
 def admin_orders(user=Depends(admin)):
     with pool.connection() as conn:
         return conn.execute('SELECT o.*,u.email FROM orders o JOIN users u ON o.user_id=u.id ORDER BY created_at DESC LIMIT 100').fetchall()
+
+
+@app.get('/api/admin/users')
+def admin_users(after: int = 0, user=Depends(admin)):
+    with pool.connection() as conn:
+        return conn.execute('SELECT id,email,name,role FROM users WHERE id>%s ORDER BY id LIMIT 100',
+                            (after,)).fetchall()
+
+
+class RoleChange(BaseModel):
+    role: Literal['customer', 'admin']
+
+
+@app.put('/api/admin/users/{uid}/role')
+def change_role(uid: int, body: RoleChange, user=Depends(admin)):
+    with pool.connection() as conn:
+        conn.execute('SELECT pg_advisory_xact_lock(323480, 1)')
+        actor = conn.execute('SELECT role FROM users WHERE id=%s', (user['id'],)).fetchone()
+        if not actor or actor['role'] != 'admin':
+            raise HTTPException(403, 'Недостаточно прав')
+        target = conn.execute('SELECT role FROM users WHERE id=%s FOR UPDATE', (uid,)).fetchone()
+        if not target:
+            raise HTTPException(404, 'Пользователь не найден')
+        if target['role'] != body.role:
+            if target['role'] == 'admin' and conn.execute(
+                "SELECT count(*) AS count FROM users WHERE role='admin'"
+            ).fetchone()['count'] == 1:
+                raise HTTPException(409, 'Должен остаться хотя бы один администратор')
+            conn.execute('UPDATE users SET role=%s WHERE id=%s', (body.role, uid))
+            audit(conn, 'role_changed', user['id'], f'{uid}:{target["role"]}:{body.role}')
+    return {'id': uid, 'role': body.role}
 
 
 @app.get('/api/admin/ops')

@@ -1,0 +1,1 @@
+"""Local defense stack operations."""

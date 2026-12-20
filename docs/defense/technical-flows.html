@@ -1,0 +1,1065 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тихий стол — технические потоки</title>
+<meta name="description" content="Интерактивные схемы запросов, данных, обработки заказов и отказоустойчивости учебного магазина.">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f3efe6; --paper: #fffdf7; --card: #f9f6ee;
+  --ink: #20372a; --muted: #59685d; --thin: #ded8cb; --sage: #e6eddf;
+  --green: #2e6a4b; --purple: #6a507e; --amber: #80571d; --red: #9c3d37;
+  --blue: #2d606d; --side: 254px;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { color: var(--ink); background: var(--bg); font: 15px/1.5 var(--sans); }
+button, select, input { font: inherit; color: inherit; }
+button, select { cursor: pointer; }
+button { border: 0; }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible {
+  outline: 2px solid #347451; outline-offset: 3px;
+}
+a { color: var(--green); text-underline-offset: 3px; }
+.skip { position: absolute; top: -80px; left: 12px; z-index: 20; padding: 8px; background: var(--paper); }
+.skip:focus { top: 6px; }
+header.topbar { background: #20372a; color: #fbf8ee; padding: 14px 28px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wordmark { font: bold 22px/1.1 Georgia, serif; }
+.topbar a { color: #fbf8ee; font-size: 13px; }
+.topbar small { color: #d3ded2; font-size: 12px; }
+.brand { display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+.layout { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); width: min(1640px,100%); margin: 0 auto; align-items: start; }
+aside { padding: 22px 14px 24px; border-right: 1px solid var(--thin); position: sticky; top: 0; max-height: 100vh; overflow-y: auto; }
+.sidebar-title { padding: 0 10px 10px; font-size: 17px; font-weight: 750; }
+nav .section-name { font-size: 11px; font-weight: 760; letter-spacing: .075em; text-transform: uppercase; color: var(--muted); margin: 17px 10px 6px; }
+nav button { width: 100%; background: transparent; text-align: left; font-size: 13.5px; padding: 8px 10px; border-radius: 9px; display: flex; align-items: center; gap: 10px; min-height: 36px; line-height: 1.3; }
+nav button:hover { background: #e8e4d9; }
+nav button[aria-current="page"] { color: #193d2b; background: var(--sage); font-weight: 750; box-shadow: inset 3px 0 #3f7451; }
+nav button .index { color: #7d8277; font: 11px/1 var(--mono); width: 20px; flex: none; }
+main { min-width: 0; padding: 27px clamp(18px, 3vw, 42px) 36px; }
+.mobile-select { display: none; }
+.headerline { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.kicker { font-size: 11px; font-weight: 760; letter-spacing: .11em; color: #846445; text-transform: uppercase; margin-bottom: 5px; }
+h1 { margin: 0; font: 500 clamp(31px,3.8vw,48px)/1.08 Georgia,serif; letter-spacing: -.025em; }
+#intro { max-width: 75ch; color: var(--muted); margin: 10px 0 18px; font-size: 15px; }
+.variants { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 11px; padding: 4px; background: #e9e5db; border-radius: 11px; width: fit-content; max-width: 100%; }
+.variant { min-height: 37px; background: transparent; padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 650; }
+.variant[aria-pressed="true"] { background: var(--paper); box-shadow: 0 1px 5px #20372a16; color: var(--green); }
+.module { min-width: 0; background: var(--paper); border: 1px solid var(--thin); border-radius: 18px; overflow: hidden; box-shadow: 0 2px 6px #20372a07; }
+.toolbar { padding: 12px 16px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--thin); }
+.control { padding: 8px 11px; min-height: 38px; border-radius: 9px; background: var(--card); border: 1px solid var(--thin); font-weight: 650; font-size: 13px; }
+.control:hover:not(:disabled) { background: #e9eddf; }
+.control.primary { background: var(--ink); color: white; border-color: var(--ink); min-width: 115px; }
+.control.primary:hover { background: #315941; }
+.control:disabled { opacity: .43; cursor: default; }
+.counter { margin-left: auto; display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.progress { width: 95px; height: 6px; background: #e6e4dc; border-radius: 4px; overflow: hidden; }
+.progress span { background: var(--green); height: 100%; display: block; transition: width 180ms ease; }
+.inspect { display: grid; grid-template-columns: 215px minmax(0,1fr); min-height: 110px; gap: 14px 22px; background: #f5f6ef; padding: 15px 18px; border-bottom: 1px solid var(--thin); }
+.inspect small { display: block; color: var(--muted); font: 11px/1.3 var(--mono); margin-bottom: 7px; }
+#message { font-size: 16px; font-weight: 730; line-height: 1.25; margin: 0 0 5px; overflow-wrap: anywhere; }
+#routing { font-size: 12px; color: var(--muted); font-family: var(--mono); overflow-wrap: anywhere; margin: 0; }
+#detail { margin: 0; font-size: 14px; align-self: center; }
+.graph { position: relative; isolation: isolate; overflow: hidden; min-height: 180px; background-color: #fffdf7; background-image: radial-gradient(#dfdfd4 0.8px, transparent 0.8px); background-size: 15px 15px; }
+.edges { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
+.nodes { display: grid; grid-template-columns: repeat(var(--columns,3), minmax(0,1fr)); gap: 65px 48px; padding: 37px 38px; position: relative; z-index: 1; pointer-events: none; }
+.node { align-self: stretch; position: relative; display: flex; flex-direction: column; justify-content: center; text-align: center; min-width: 0; min-height: 78px; padding: 10px 8px; border-radius: 12px; background: #f3f0e9; border: 1.5px solid #d5d0c3; box-shadow: 0 2px 6px #21382b0c; }
+.node-title { font-size: 14px; font-weight: 760; line-height: 1.2; overflow-wrap: anywhere; }
+.node small { font-size: 11px; font-weight: 500; color: var(--muted); line-height: 1.2; overflow-wrap: anywhere; margin-top: 5px; }
+.node.data { background: #eaf3f1; border-color: #b7d1cd; }
+.node.queue { background: #f5efd9; border-color: #e2d3ab; }
+.node.monitor { background: #f0ebf4; border-color: #d3c4df; }
+.node.touched { border-color: var(--active-color, #427254); outline: 1.5px solid var(--active-color, #427254); outline-offset: 3px; box-shadow: 0 3px 13px #21382b19; }
+.node .role { display: none; position: absolute; top: -25px; left: 50%; transform: translateX(-50%); background: var(--paper); border-radius: 4px; padding: 2px 6px; white-space: nowrap; color: var(--active-color, var(--ink)); font-size: 10px; font-weight: 750; line-height: 1.3; }
+.node.touched .role { display: block; }
+.node.down { background: #fae9e5; border-color: #bf837b; }
+.node.down small { color: #983b37; font-weight: 650; }
+.node.ready { background: #e6f0df; border-color: #86ad7d; }
+.node.ready small { color: #326444; font-weight: 650; }
+.step-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; padding: 12px 15px; border-top: 1px solid var(--thin); background: #fbf9f2; }
+.step { text-align: left; min-width: 0; display: grid; grid-template-columns: 26px minmax(0,1fr); align-items: start; gap: 7px; padding: 8px 9px; background: var(--paper); border: 1px solid var(--thin); border-radius: 9px; --color: var(--green); }
+.step[data-kind="data"] { --color: var(--blue); }
+.step[data-kind="event"] { --color: var(--purple); }
+.step[data-kind="result"] { --color: var(--green); }
+.step[data-kind="warning"] { --color: var(--amber); }
+.step[data-kind="error"] { --color: var(--red); }
+.step[data-kind="logic"] { --color: #585b47; }
+.step:hover { background: #f1f3eb; }
+.step.active { border-color: var(--color); box-shadow: inset 3px 0 var(--color); background: #eaf0e5; }
+.step .seq { border-radius: 7px; background: #eceae1; color: var(--color); text-align: center; padding: 5px 3px; font: 11px/1 var(--mono); }
+.step.active .seq { background: var(--color); color: #fff; }
+.step .route { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.25; overflow-wrap: anywhere; }
+.step .label { display: block; color: var(--color); font: 650 12px/1.35 var(--mono); margin-top: 4px; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+.legend { display: flex; gap: 8px 16px; flex-wrap: wrap; padding: 11px 16px; border-top: 1px solid var(--thin); color: var(--muted); font-size: 12px; }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 17px; height: 0; border-top: 2px solid var(--green); }
+.legend .sql i { border-color: var(--blue); }
+.legend .async i { border-color: var(--purple); border-top-style: dashed; }
+.legend .result i { border-top-style: dotted; }
+.legend .fail i { border-color: var(--red); }
+.legend .local i { width: auto; height: auto; color: #585b47; border: 0; font-style: normal; font-size: 15px; line-height: 1; }
+.below { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0,1fr); gap: 12px; margin-top: 14px; }
+.info { padding: 16px 18px; background: var(--paper); border: 1px solid var(--thin); border-radius: 14px; overflow-wrap: anywhere; }
+.info h2 { margin: 0 0 6px; font-size: 15px; font-weight: 750; }
+.info p { font-size: 14px; margin: 0 0 9px; }
+.info p:last-child { margin-bottom: 0; }
+.info code { font: 12px/1.4 var(--mono); color: var(--muted); display: block; margin-top: 4px; }
+#stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(115px,1fr)); gap: 7px; margin-bottom: 12px; }
+#stats:empty { display: none; }
+.stat { background: #e8eee1; padding: 9px 10px; border-radius: 9px; min-width: 0; }
+.stat b { display: block; font-size: 19px; line-height: 1.18; }
+.stat small { color: var(--muted); font-size: 11px; }
+.bar-chart { display: grid; gap: 5px; margin-bottom: 8px; }
+.bar-row { display: grid; grid-template-columns: 48px minmax(0,1fr) 34px; gap: 8px; align-items: center; color: var(--muted); font: 12px/1.4 var(--mono); }
+.track { background: #e4e6dd; height: 13px; border-radius: 3px; overflow: hidden; }
+.track span { display: block; height: 100%; background: var(--green); border-radius: 2px; }
+.track .second { background: var(--blue); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
+@media (max-width: 1020px) {
+  :root { --side: 218px; }
+  main { padding-inline: 20px; }
+}
+@media (max-width: 760px) {
+  .layout { grid-template-columns: minmax(0,1fr); }
+  aside { display: none; }
+  .mobile-select { display: grid; gap: 5px; margin: 0 0 17px; color: var(--muted); font-size: 12px; }
+  .mobile-select select { width: 100%; min-width: 0; background: var(--paper); border: 1px solid var(--thin); border-radius: 10px; padding: 9px; font-size: 14px; color: var(--ink); }
+  main { padding: 19px 13px 24px; }
+  header.topbar { padding: 13px; }
+  .brand { gap: 5px; }
+  .wordmark { font-size: 19px; }
+  .topbar small { display: none; }
+  .topbar a { font-size: 11px; }
+  h1 { font-size: 33px; }
+  .nodes { gap: 57px 27px; padding: 37px 20px; }
+  .node { min-height: 75px; padding: 9px 5px; }
+  .node-title { font-size: 12.5px; }
+  .node small { font-size: 10px; }
+  .step-grid { grid-template-columns: minmax(0,1fr); padding: 9px; }
+  .inspect { grid-template-columns: 1fr; gap: 6px; min-height: 0; padding: 13px; }
+  .inspect small { margin-bottom: 3px; }
+  .toolbar { padding: 10px; gap: 6px; }
+  .control { font-size: 12px; padding: 8px; }
+  .counter { width: 100%; margin: 3px 0 0; justify-content: end; }
+  .below { grid-template-columns: 1fr; }
+  .legend { padding: 9px 12px; gap: 6px 12px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">К описанию потока</a>
+<header class="topbar">
+  <div class="brand"><strong class="wordmark">Тихий стол</strong><small>Пошаговая модель по коду · локальный стенд</small></div>
+  <small>Графы компонентов и обмен данными</small>
+</header>
+<div class="layout">
+  <aside>
+    <div class="sidebar-title">Потоки приложения</div>
+    <nav id="nav" aria-label="Потоки приложения"></nav>
+  </aside>
+  <main id="main">
+    <label class="mobile-select">Выбрать поток<select id="choose"></select></label>
+    <div class="headerline"><div><div class="kicker" id="group"></div><h1 id="title"></h1></div></div>
+    <p id="intro"></p>
+    <div class="variants" id="variants" role="group" aria-label="Сценарии потока"></div>
+    <section class="module" aria-labelledby="title">
+      <div class="toolbar" aria-label="Управление шагами">
+        <button class="control primary" id="play" type="button">▶ Воспроизвести</button>
+        <button class="control" id="prev" type="button" aria-label="Предыдущий шаг">← Назад</button>
+        <button class="control" id="next" type="button" aria-label="Следующий шаг">Далее →</button>
+        <button class="control" id="reset" type="button" aria-label="К первому шагу">Сначала</button>
+        <div class="counter"><span id="counter"></span><span class="progress" aria-hidden="true"><span id="progress"></span></span></div>
+      </div>
+      <div class="inspect" id="inspector" aria-live="polite">
+        <div>
+          <small id="phase"></small>
+          <p id="message"></p>
+          <p id="routing"></p>
+        </div>
+        <p id="detail"></p>
+      </div>
+      <div class="graph" id="graph" role="img" aria-label="Граф взаимодействия компонентов">
+        <canvas id="edges" class="edges" aria-hidden="true"></canvas>
+        <div id="nodes" class="nodes"></div>
+      </div>
+      <div class="legend" aria-label="Условные обозначения">
+        <span><i></i> запрос / действие</span><span class="sql"><i></i> данные</span><span class="async"><i></i> событие</span><span class="result"><i></i> ответ / подтверждение</span><span class="fail"><i></i> отказ</span><span class="local"><i>↺</i> локальная операция</span>
+      </div>
+      <div class="step-grid" id="steps" role="group" aria-label="Шаги потока"></div>
+    </section>
+    <div class="below">
+      <section class="info" aria-labelledby="result-title"><h2 id="result-title">Результат потока</h2><div id="stats"></div><div id="bars"></div><p id="result"></p></section>
+      <section class="info" aria-labelledby="implementation-title"><h2 id="implementation-title">Где это реализовано</h2><div id="refs"></div><p id="context" style="margin-top:12px;color:var(--muted)"></p></section>
+    </div>
+  </main>
+</div>
+<script>
+'use strict';
+const N = {
+  browser: ['Браузер','HTML / JavaScript',''],
+  waf: ['OpenResty','TLS · WAF · ACL',''],
+  lb: ['HAProxy','маршрутизация',''],
+  web: ['Nginx','статические файлы',''],
+  api: ['FastAPI','api или api2',''],
+  api1: ['API 1','api',''],
+  api2: ['API 2','api2',''],
+  db: ['PostgreSQL','текущий primary','data'],
+  redis: ['Redis','кэш / счётчики','data'],
+  outbox: ['Отправитель','поток внутри API','queue'],
+  rabbit: ['RabbitMQ','shop.documents','queue'],
+  worker: ['Worker','Python · ReportLab','queue'],
+  certs: ['CA / TLS','каталоги сертификатов','data'],
+  volume: ['Documents','общий Docker volume','data'],
+  nodeA: ['Узел A','primary + Patroni','data'],
+  nodeB: ['Узел B','standby + Patroni','data'],
+  etcd: ['etcd','право быть лидером','data'],
+  r1: ['Rabbit 1','лидер очереди','queue'],
+  r2: ['Rabbit 2','реплика','queue'],
+  r3: ['Rabbit 3','реплика','queue'],
+  backup: ['Backup','pg_dump / tar','data'],
+  copies: ['Архив копии','dump · tar · SHA256','data'],
+  verifydb: ['Временная БД','shop_restore_verify','data'],
+  docker: ['Docker','контейнеры / GELF',''],
+  firewall: ['Firewall','iptables · OUTPUT',''],
+  operator: ['Оператор','локальный стенд',''],
+  compose: ['Compose','оркестрация',''],
+  exporter: ['Экспортеры','Linux · БД · Nginx','monitor'],
+  prom: ['Prometheus','метрики / правила','monitor'],
+  grafana: ['Grafana','дашборд','monitor'],
+  logstash: ['Logstash','приём GELF','monitor'],
+  elastic: ['Elasticsearch','индекс журналов','monitor'],
+  kibana: ['Kibana','поиск событий','monitor'],
+  security: ['Security events','агрегация и webhook','monitor'],
+  alert: ['Alertmanager','доставка уведомлений','monitor'],
+  k6: ['k6','нагрузочные запросы','']
+};
+const G = ['Пользовательские потоки','Данные и обработка','Защита и доступность','Наблюдаемость и эксплуатация'];
+const F = [
+{
+ id:'entry', group:0, title:'Вход в приложение',
+ intro:'Сначала браузер получает HTML, стили и JavaScript. После загрузки интерфейс обращается к API того же сайта через общий защищённый вход.',
+ refs:['ops/defense/waf/nginx.conf','ops/defense/haproxy.cfg','ops/defense/web/default.conf','frontend/app.js · api()'],
+ variants:[
+  {name:'Загрузка витрины',lanes:['browser','waf','lb','web'],steps:[
+   ['browser','waf','HTTPS GET /shop/','Браузер связывается с localhost:18443. Браузер проверяет серверный сертификат, TLS завершается в OpenResty.','request'],
+   ['waf','waf','ACL и WAF','OpenResty проверяет HTTP-метод и частоту запросов. Разрешённому запросу выделяется место в окне из десяти обращений за 60 секунд.','logic'],
+   ['waf','lb','HTTP :8080','Разрешённый запрос передаётся по сети edge в HAProxy.','request'],
+   ['lb','web','GET /','HAProxy направляет маршруты витрины в Nginx и убирает префикс /shop.','request'],
+   ['web','lb','200 HTML','Nginx отдаёт index.html и по аналогичному пути — остальные статические файлы.','result'],
+   ['lb','waf','200 OK','HAProxy возвращает ответ через входной прокси.','result'],
+   ['waf','browser','HTTPS 200','Браузер исполняет JavaScript и запускает загрузку каталога и сессии.','result']
+  ],result:'Интерфейс работает как обычная веб-страница. Статические ресурсы собраны в более компактный набор, чтобы первый визит укладывался в лимит WAF.',context:'Порт 18443 опубликован только на loopback. HAProxy и Nginx витрины находятся во внутренних сетях.'},
+  {name:'Запрос к API',lanes:['browser','waf','lb','api'],steps:[
+   ['browser','waf','GET /shop/api/products','JS вызывает fetch с относительным URL и credentials: same-origin.','request'],
+   ['waf','lb','Фильтр пройден','После TLS и WAF запрос попадает в сети контейнеров. X-Real-IP задаётся по адресу TCP-соединения.','request'],
+   ['lb','api','GET /api/products','HAProxy выбирает доступный api или api2 по round robin, префикс /shop убирается.','request'],
+   ['api','lb','200 JSON','FastAPI возвращает результат обработчика. Источник каталога раскрывает X-Catalog-Cache.','result'],
+   ['lb','waf','X-Shop-Instance','HAProxy добавляет имя сервера, обслужившего запрос.','result'],
+   ['waf','browser','JSON / HTTPS','Ответ возвращается в браузер. Интерфейс обновляет карточки товаров.','result']
+  ],result:'Любая из двух реплик API может обработать запрос. База и кэш доступны по отдельным внутренним сетям.',context:'В последующих схемах входные прокси опущены там, где их поведение уже показано в этом потоке.'}
+ ]
+},
+{
+ id:'account',group:0,title:'Регистрация, вход и сессия',
+ intro:'API получает учётные данные, проверяет их и выдаёт браузеру идентификатор сессии. Пароль и сессия хранятся в PostgreSQL в виде хешей.',
+ refs:['app/main.py · register(), login(), current_user(), set_session(), logout()','app/common.py · password_hash(), password_matches()','app/schema.sql · users, sessions'],
+ variants:[
+  {name:'Регистрация',lanes:['browser','api','redis','db'],steps:[
+    ['browser','api','POST /api/auth/register','Передаются email, имя и пароль. FastAPI проверяет входные поля, заголовок X-Shop-Request и Origin.','request'],
+    ['api','redis','INCR auth:…','Счётчик попыток по комбинации IP и email. Срок — 300 секунд, 13-я попытка за это окно ограничивается (есть также общий внешний лимит).','data'],
+    ['api','api','PBKDF2-SHA256','Генерируется уникальная соль и вычисляется хеш пароля с 210 000 итераций.','logic'],
+    ['api','db','INSERT users','Создаётся покупатель. Email уникален, существующий email даёт 409.','data'],
+    ['api','db','INSERT sessions + audit','Случайный токен преобразуется в SHA-256, его хеш и срок 7 дней сохраняются в сессии. Событие регистрации записывается в аудит.','data'],
+    ['db','api','COMMIT','Пользователь и сессия становятся видны другим запросам.','result'],
+    ['api','browser','201 + Set-Cookie','Cookie shop_session содержит исходный случайный токен. Атрибуты HttpOnly, Secure, SameSite=Strict, Path=/shop.','result']
+  ],result:'Браузер автоматически прикладывает cookie к своим запросам. Пользователь получает роль customer.',context:'Хеш сессии и хеш пароля — две разные записи и два разных механизма.'},
+  {name:'Вход',lanes:['browser','api','redis','db'],steps:[
+    ['browser','api','POST /api/auth/login','Браузер передаёт email и пароль по HTTPS.','request'],
+    ['api','redis','Проверка лимита','API увеличивает счётчик попыток входа.','data'],
+    ['api','db','SELECT users WHERE email','Из PostgreSQL возвращается учётная запись и сохранённый хеш пароля.','data'],
+    ['api','api','Сверка хеша','PBKDF2 с сохранённой солью и числом итераций. Сравнение через hmac.compare_digest. При несовпадении — 401 и запись login_failed.','logic'],
+    ['api','db','INSERT sessions + audit','Для успешного входа создаётся новый токен и сохраняется его хеш.','data'],
+    ['api','browser','200 + Set-Cookie','В ответе id, email, имя и роль. Исходный токен находится в cookie.','result']
+  ],result:'Вход не зависит от того, какая API-реплика приняла запрос. Сессии хранятся в общей базе.',context:'Пароли не используются как идентификаторы сессий.'},
+  {name:'Проверка сессии',lanes:['browser','api','db'],steps:[
+    ['browser','api','GET /api/session','Браузер прикладывает cookie shop_session.','request'],
+    ['api','api','SHA-256 токена','Из cookie извлекается токен и вычисляется его SHA-256.','logic'],
+    ['api','db','JOIN sessions → users','Проверяется хеш токена и expires_at > now(). Из users берётся текущая роль.','data'],
+    ['db','api','Пользователь / нет записи','Просроченная или отсутствующая сессия не проходит проверку.','result'],
+    ['api','browser','200: user или null','При запросе /api/session возвращается профиль либо null. Защищённые маршруты при отсутствии сессии возвращают 401.','result']
+  ],result:'Каждый защищённый запрос проверяет актуальную сессию и роль в PostgreSQL.',context:'Роли меняются в БД и вступают в силу при следующем защищённом запросе.'},
+  {name:'Выход',lanes:['browser','api','db'],steps:[
+    ['browser','api','POST /api/auth/logout','JavaScript инициирует выход из учётной записи.','request'],
+    ['api','db','DELETE sessions','Удаляется запись по SHA-256 токена.','data'],
+    ['db','api','COMMIT','Серверная сессия прекращает существовать.','result'],
+    ['api','browser','Удаление cookie','Ответ содержит инструкцию удалить cookie с тем же path и атрибутами.','result']
+  ],result:'Следующая попытка обратиться к защищённому API требует новой сессии.',context:'Выход удаляет конкретную сессию, а не все сессии пользователя.'}
+ ]
+},
+{
+ id:'catalog',group:0,title:'Загрузка каталога',
+ intro:'API сначала ищет публичный каталог в Redis. Источником товаров, цен и состояния остаётся PostgreSQL. В схемах API показаны внутренние пути, внешний префикс — /shop.',
+ refs:['app/main.py · products()','app/main.py · invalidate_catalog()','frontend/app.js · loadProducts()'],
+ variants:[
+  {name:'MISS · кэш пуст',lanes:['browser','api','redis','db'],steps:[
+   ['browser','api','GET /api/products','Браузер запрашивает каталог.','request'],
+   ['api','redis','GET catalog:v1','API ищет сериализованный список товаров в Redis.','data'],
+   ['redis','api','MISS','Ключ отсутствует или истёк.','result'],
+   ['api','db','SELECT active products','Читаются активные товары в порядке id.','data'],
+   ['db','api','Строки товаров','API преобразует данные в структуру JSON.','result'],
+   ['api','redis','SETEX 30 s','Каталог сохраняется на 30 секунд, увеличивается счётчик cache_misses.','data'],
+   ['api','browser','200 · X-Catalog-Cache: MISS','Браузер получает каталог и отрисовывает карточки.','result']
+  ],result:'Кэш прогревается. Следующее чтение в течение TTL может обойти обращение к основной БД.',context:'TTL означает Time To Live. Каталог кэшируется, расчёт цены заказа по-прежнему выполняется по PostgreSQL.'},
+  {name:'HIT · кэш заполнен',lanes:['browser','api','redis','db'],steps:[
+   ['browser','api','GET /api/products','Повторный запрос может прийти на любую реплику API.','request'],
+   ['api','redis','GET catalog:v1','Redis возвращает ещё действующий ключ.','data'],
+   ['redis','api','HIT · список товаров','API декодирует JSON и увеличивает счётчик cache_hits.','result'],
+   ['api','browser','200 · X-Catalog-Cache: HIT','Каталог получен без SELECT товаров из PostgreSQL.','result']
+  ],result:'Общий Redis уменьшает нагрузку на БД для обеих API-реплик.',context:'HIT и MISS подтверждены в проверке CRUD и кэша 17 декабря и повторно 19 декабря.'},
+  {name:'Redis недоступен',lanes:['browser','api','redis','db'],steps:[
+   ['browser','api','GET /api/products','Пользователь открывает каталог.','request'],
+   ['api','redis','GET catalog:v1','При соединении или чтении происходит ошибка либо тайм-аут Redis.','data'],
+   ['redis','api','Ошибка / timeout','Обработчик каталога перехватывает ошибку Redis.','error'],
+   ['api','db','SELECT active products','Данные запрашиваются напрямую из PostgreSQL.','data'],
+   ['db','api','Строки товаров','Доступная БД обеспечивает корректный каталог даже без кэша.','result'],
+   ['api','browser','200 · MISS','Ответ возвращается. Попытка сохранить кэш может снова завершиться ошибкой.','result']
+  ],result:'При доступной PostgreSQL каталог продолжает обслуживаться, нагрузка на БД возрастает.',context:'Устойчивость каталога к недоступности Redis предусмотрена в products().'}
+ ]
+},
+{
+ id:'cart',group:0,title:'Корзина в браузере',
+ intro:'До оформления заказа список выбранных товаров хранится локально. Это позволяет изменять корзину без отдельного запроса на каждое действие.',
+ refs:['frontend/app.js · cart, persist(), renderCart(), loadProducts()','frontend/app.js · checkout()'],
+ variants:[{name:'Добавить и оформить',lanes:['browser','api','db'],steps:[
+  ['api','browser','Каталог JSON','Карточки уже загружены и содержат id, название, цену и другие свойства.','result'],
+  ['browser','browser','desk-cart в localStorage','При добавлении товара JS изменяет словарь «id → количество» и сохраняет его в localStorage.','logic'],
+  ['browser','browser','Локальный расчёт корзины','Показываются выбранные позиции и предварительная сумма. Фильтры и поиск работают по загруженному каталогу.','logic'],
+  ['browser','browser','Форма checkout','Если сессии нет, браузер предлагает войти. После входа заполняются получатель и контакт.','logic'],
+  ['browser','api','POST /api/orders','При подтверждении отправляются id товаров, количества, контактные поля и UUID идемпотентности.','request'],
+  ['api','db','Проверка и запись заказа','Сервер заново читает товары и рассчитывает сумму. Сам заказ сохраняется только на этом этапе.','data']
+ ],result:'Корзина не создаёт незавершённых заказов в базе. Итоговый заказ появляется при серверной транзакции.',context:'После ответа 201 корзина очищается и пользователь видит номер заказа.'}]
+},
+{
+ id:'admin-catalog',group:0,title:'Управление товарами',
+ intro:'Изменения каталога требуют действующей административной роли. После записи в PostgreSQL API сбрасывает кэш.',
+ refs:['app/main.py · admin(), add_product(), update_product(), delete_product()','app/main.py · invalidate_catalog()'],
+ variants:[
+ {name:'Изменить товар',lanes:['browser','api','db','redis'],steps:[
+  ['browser','api','PUT /api/admin/products/{id}','Администратор отправляет новые свойства товара. POST создаёт товар, DELETE удаляет.','request'],
+  ['api','db','JOIN sessions / users','Проверяется сессия, затем роль admin.','data'],
+  ['api','api','Валидация полей','Проверяются границы цены, длина строк и допустимые значения оформления.','logic'],
+  ['api','db','UPDATE products + audit','В транзакции изменяется товар и пишется событие product_updated.','data'],
+  ['db','api','COMMIT','Новые данные уже зафиксированы.','result'],
+  ['api','redis','DEL catalog:v1','После фиксации БД удаляется кэш каталога.','data'],
+  ['api','browser','200 · товар изменён','Следующее чтение каталога прогревает Redis заново.','result']
+ ],result:'Обе API-реплики читают новый каталог после инвалидирования общего Redis.',context:'Если Redis недоступен, пишется предупреждение cache_invalidation_failed. Запись товара в PostgreSQL уже сохранена.'},
+ {name:'Покупателю отказано',lanes:['browser','api','db'],steps:[
+  ['browser','api','Запрос admin/products','В защищённую операцию приходит обычный пользователь.','request'],
+  ['api','db','Проверка роли','Действующая сессия связана с ролью customer.','data'],
+  ['api','browser','403 Forbidden','Зависимость admin() прекращает обработку до изменений товара.','error']
+ ],result:'Запрос ограничивается серверными правами независимо от видимости кнопок в браузере.',context:'IP ACL на входе WAF дополнительно ограничивает административные маршруты.'}
+ ]
+},
+{
+ id:'rbac',group:0,title:'Изменение роли пользователя',
+ intro:'RBAC (Role-Based Access Control) — разграничение доступа по роли. В магазине поддерживаются customer и admin.',
+ refs:['app/main.py · current_user(), admin(), change_role()','app/schema.sql · users.role'],
+ variants:[
+ {name:'Назначить администратора',lanes:['browser','api','db'],steps:[
+  ['browser','api','PUT /api/admin/users/{id}/role','Авторизованный администратор отправляет новое значение роли.','request'],
+  ['api','db','Проверка сессии и роли','Роль инициатора считывается из users.','data'],
+  ['api','db','Блокировка транзакции','pg_advisory_xact_lock сериализует изменения ролей. Роль инициатора проверяется повторно, строка получателя блокируется FOR UPDATE.','data'],
+  ['api','db','UPDATE users SET role','Изменяется роль и создаётся событие аудита role_changed.','data'],
+  ['db','api','COMMIT','Новая роль зафиксирована.','result'],
+  ['api','browser','200 · новая роль','При следующем защищённом запросе с текущей cookie API снова читает users.role.','result']
+ ],result:'Действующая сессия повышенного пользователя получает административные права на следующем запросе. При понижении права исчезают.',context:'Роль не зашита в токен. Сессии привязаны к пользователю в PostgreSQL.'},
+ {name:'Последний admin',lanes:['browser','api','db'],steps:[
+  ['browser','api','PUT role=customer','Запрашивается понижение пользователя.','request'],
+  ['api','db','LOCK + COUNT(admin)','Под блокировкой выясняется, что понижаемый пользователь — последний администратор.','data'],
+  ['api','browser','409 Conflict','Транзакция прерывается, роль не изменяется.','error']
+ ],result:'В системе должен остаться хотя бы один администратор.',context:'Обе ветки проверены в tests/defense.py.'}
+ ]
+},
+{
+ id:'order',group:1,title:'Оформление заказа',
+ intro:'Заказ создаётся синхронно в PostgreSQL. Его позиции, итоговая сумма, событие обработки и аудит входят в одну транзакцию.',
+ refs:['app/main.py · create_order()','app/schema.sql · orders, order_items, outbox'],
+ variants:[
+ {name:'Новый заказ',lanes:['browser','api','db'],steps:[
+  ['browser','api','POST /api/orders','Отправляются массив item с product_id и quantity, получатель, контакт и уникальный idempotency_key.','request'],
+  ['api','db','Проверка сессии','API получает id текущего пользователя и открывает транзакцию заказа.','data'],
+  ['api','db','LOCK + SELECT existing','pg_advisory_xact_lock по user_id выполняет сериализацию заказов покупателя. Проверяется существование такого ключа.','data'],
+  ['api','db','SELECT products FOR SHARE','Читаются активные товары и текущие цены. API вычисляет total_cents и проверяет лимиты заказа.','data'],
+  ['api','db','INSERT orders + order_items','Создаётся UUID заказа со статусом accepted. В позициях сохраняются названия, цены и количества на момент покупки.','data'],
+  ['api','db','INSERT outbox + audit','В той же транзакции создаётся событие для подготовки PDF и запись order_accepted.','data'],
+  ['db','api','COMMIT','Заказ и событие фиксируются вместе.','result'],
+  ['api','browser','201 · accepted','Пользователь получает номер заказа. PDF будет создан асинхронно.','result']
+ ],result:'Заказ сохранён, вместе с ним — задача на генерацию PDF. Доступность брокера при приёме заказа не обязательна.',context:'Заказ учебный, реальной оплаты или доставки нет. Идентификатор события — UUID заказа.'},
+ {name:'Повтор того же запроса',lanes:['browser','api1','api2','db'],steps:[
+  ['browser','api1','POST · UUID X','Первый запрос содержит idempotency_key X.','request'],
+  ['api1','db','INSERT + COMMIT','Под блокировкой создаётся заказ и единичное событие outbox.','data'],
+  ['browser','api2','Повтор POST · UUID X','Повтор запроса с тем же ключом может попасть на другую реплику через HAProxy.','request'],
+  ['api2','db','LOCK + SELECT existing','По user_id и idempotency_key находится уже сохранённая строка. Уникальность дополнительно обеспечена схемой БД.','data'],
+  ['db','api2','Существующий заказ','Повторных INSERT заказа, позиций и outbox нет.','result'],
+  ['api2','browser','201 · тот же номер','Клиент получает идентичный идентификатор заказа.','result']
+ ],result:'Один ключ одного пользователя соответствует одному заказу.',context:'Идемпотентность защищает от повторения одного запроса. Для намеренного нового заказа нужен другой ключ.'}
+ ]
+},
+{
+ id:'outbox',group:1,title:'Публикация события из outbox',
+ intro:'Отправитель — фоновый поток внутри каждого API. Таблица outbox связывает транзакцию заказа с доставкой сообщений в RabbitMQ.',
+ refs:['app/main.py · dispatch()','app/common.py · broker()','app/schema.sql · outbox'],
+ variants:[
+ {name:'Брокер доступен',lanes:['db','outbox','rabbit','worker'],steps:[
+  ['outbox','db','SELECT pending · 2 с','Каждые 2 секунды поток ищет до 10 незапубликованных событий. FOR UPDATE SKIP LOCKED позволяет двум API не конкурировать за одни строки.','data'],
+  ['db','outbox','order_id','Возвращается UUID заказа. Строка удерживается в транзакции отправителя.','result'],
+  ['outbox','rabbit','AMQP publish','Отправитель устанавливает publisher confirms и посылает JSON с order_id в очередь shop.documents. delivery_mode=2.','event'],
+  ['rabbit','outbox','Publisher confirm','Брокер подтверждает принятие публикации.','result'],
+  ['outbox','db','UPDATE published_at','Отправитель отмечает событие опубликованным и фиксирует транзакцию.','data'],
+  ['rabbit','worker','Delivery','Брокер доставляет задачу подписчику. Обработка worker идёт независимо от завершения HTTP-заказа.','event']
+ ],result:'Одна и та же очередь связывает обе API-реплики и worker. Принятое брокером событие отмечено в БД.',context:'Publisher confirm подтверждает публикацию, а не выполнение PDF. Worker подтверждает обработку отдельно. При сбое между подтверждением и фиксацией outbox возможна повторная доставка.'},
+ {name:'Брокер недоступен',lanes:['db','outbox','rabbit'],steps:[
+  ['outbox','db','SELECT pending','Отправитель находит событие незавершённого заказа.','data'],
+  ['outbox','rabbit','Публикация','Соединение с брокером или публикация не удаётся.','event'],
+  ['rabbit','outbox','Нет подтверждения','Обработчик получает исключение и пишет outbox_retry.','error'],
+  ['outbox','db','ROLLBACK','published_at остаётся NULL. Блокировки снимаются.','data'],
+  ['outbox','outbox','Следующий цикл','Поток повторяет попытку через очередной цикл опроса.','logic']
+ ],result:'Событие остаётся в PostgreSQL, заказ не теряется. Когда RabbitMQ снова доступен, отправитель публикует задачу.',context:'Схема допускает повторную доставку, поэтому downstream-обработка сделана идемпотентной.'}
+ ]
+},
+{
+ id:'pdf',group:1,title:'Worker формирует PDF',
+ intro:'Worker получает сообщение RabbitMQ, читает сохранённый заказ и генерирует документ с помощью ReportLab.',
+ refs:['app/worker.py · main(), handle(), create_pdf()','app/common.py · DOCUMENTS, QUEUE'],
+ variants:[
+ {name:'Успешная обработка',lanes:['rabbit','worker','db','volume'],steps:[
+  ['rabbit','worker','AMQP · order_id','Worker подписан на shop.documents с prefetch_count=1. Он получает одно неподтверждённое сообщение.','event'],
+  ['worker','db','SELECT order FOR UPDATE','Работник блокирует заказ по UUID и проверяет его текущий статус.','data'],
+  ['worker','db','SELECT order_items','Читает сохранённые на момент заказа названия, цены и количества.','data'],
+  ['worker','worker','ReportLab → PDF','Формирует документ по данным заказа, используя шрифт с поддержкой кириллицы.','logic'],
+  ['worker','volume','order_id.tmp → .pdf','PDF записывается во временный файл, затем os.replace переносит его в итоговое имя.','data'],
+  ['worker','db','UPDATE document_ready','Записывает статус document_ready, имя файла и событие аудита. Выход из транзакции фиксирует обновления.','data'],
+  ['worker','rabbit','basic_ack','Worker подтверждает обработку после фиксации БД.','result']
+ ],result:'Пользователь видит document_ready, а PDF доступен API в общем volume documents.',context:'Счётчик shop_documents_ready увеличивается после успешной записи. Публикация и обработка имеют отдельные подтверждения.'},
+ {name:'Сбой и повтор',lanes:['rabbit','worker','db','volume'],steps:[
+  ['rabbit','worker','Delivery','Worker получает сообщение по UUID заказа.','event'],
+  ['worker','db','SELECT order FOR UPDATE','Сериализует возможные повторные обработки того же заказа.','data'],
+  ['worker','worker','Ошибка обработки','При временной ошибке handler логирует document_retry. Незавершённая БД-транзакция откатывается.','error'],
+  ['worker','rabbit','basic_nack · requeue','Сообщение возвращается в очередь для повторной доставки.','event'],
+  ['rabbit','worker','Повтор delivery','Повторная обработка ищет текущее состояние заказа.','event'],
+  ['worker','volume','Проверка .pdf','Если документ готов и файл существует, генерация пропускается. Иначе документ создаётся по тем же данным.','logic'],
+  ['worker','rabbit','basic_ack','После успешной проверки или повторного сохранения сообщение подтверждается. Некорректное сообщение отклоняется без requeue.','result']
+ ],result:'Повторная доставка не создаёт новый заказ. Готовый PDF не требуется генерировать повторно.',context:'Файлы имеют стабильные имена по UUID. Запись файла и транзакция БД — разные операции, поэтому повторная обработка проверяет обе.'}
+ ]
+},
+{
+ id:'download',group:1,title:'Статус заказа и скачивание',
+ intro:'Пользователь наблюдает состояние заказа в личном кабинете. За подготовку PDF отвечает worker, а браузер получает результат через API.',
+ refs:['frontend/app.js · loadOrders()','app/main.py · orders(), get_order(), document()','app/schema.sql · orders.status'],
+ variants:[
+ {name:'Ожидание документа',lanes:['browser','api','db','worker'],steps:[
+  ['browser','api','GET /api/orders','Пользователь открывает личный кабинет. Браузер посылает cookie сессии.','request'],
+  ['api','db','SELECT own orders','API читает только заказы текущего пользователя и их позиции.','data'],
+  ['db','api','status=accepted','Заказ ещё ожидает отправки или обработки, PDF не объявлен готовым.','result'],
+  ['api','browser','200 · «Готовим документ»','Интерфейс отображает состояние подготовки и планирует следующий запрос, если документ ещё не готов.','result'],
+  ['worker','db','status=document_ready','Фоновый обработчик сохраняет PDF и новый статус.','event'],
+  ['browser','api','Повтор GET /api/orders','Браузер обновляет список заказов.','request'],
+  ['api','browser','200 · ссылка на PDF','В ответе обновлённый статус, интерфейс показывает кнопку скачивания.','result']
+ ],result:'Пользователь видит состояние обработки без прямого обращения к RabbitMQ или worker.',context:'Опрос статуса идёт через обычный HTTP. На форме заказа 201 означает приём, а не готовность PDF.'},
+ {name:'Скачать документ',lanes:['browser','api','db','volume'],steps:[
+  ['browser','api','GET /api/orders/{id}/document','Ссылка ведёт на защищённый маршрут API.','request'],
+  ['api','db','Сессия + владелец','Проверяется токен. Запрос к orders разрешает владельца заказа или администратора.','data'],
+  ['db','api','document_ready','Если документ ещё готовится, API возвращает 409. Чужой заказ скрыт ответом 404.','result'],
+  ['api','volume','Чтение {order_id}.pdf','API проверяет существование файла. Если файла нет при готовом статусе, возвращается 503.','data'],
+  ['volume','api','PDF','Файл читается из общего volume, доступного API в режиме read-only.','result'],
+  ['api','browser','200 · application/pdf','FileResponse отдаёт PDF как вложение с именем quiet-desk-….pdf.','result']
+ ],result:'Документ скачивается по авторизованному маршруту и не публикуется как открытый статический файл.',context:'Проверены владелец заказа, чужой заказ и скачивание готового PDF.'}
+ ]
+},
+{
+ id:'operations',group:1,title:'Панель оператора',
+ intro:'Административная страница собирает сведения об обработке заказов и показывает последние события аудита.',
+ refs:['app/main.py · ops()','frontend/app.js · loadAdmin(), auditTable()'],
+ variants:[{name:'GET /admin/ops',lanes:['browser','api','db','redis','rabbit'],steps:[
+  ['browser','api','GET /api/admin/ops','Администратор открывает вкладку состояния обработки.','request'],
+  ['api','db','Проверка роли + SQL','Читаются количество заказов и готовых документов, необработанные события outbox, ожидающие и задержанные заказы, последние события audit.','data'],
+  ['db','api','Количество / возраст / аудит','У ожидания есть порог 30 секунд. Ответная структура разделяет принятые и готовые заказы.','result'],
+  ['api','redis','GET stats:cache_hits / misses','API читает счётчики каталога и сообщает доступность кэша.','data'],
+  ['api','rabbit','queue_declare passive','Проверяет существующую очередь shop.documents, число сообщений и потребителей.','event'],
+  ['api','browser','200 · состояние сервисов','При проблеме Redis или брокера показывается unavailable для соответствующего поля.','result']
+ ],result:'Оператор видит очередь, задержки документов и журнал бизнес-событий без доступа к внутренним сервисам.',context:'Отдельная техническая телеметрия собирается Prometheus, безопасность событий анализируется ELK.'}]
+},
+{
+ id:'waf',group:2,title:'TLS, WAF и IP ACL',
+ intro:'OpenResty принимает входящий HTTPS-трафик. WAF (Web Application Firewall) фильтрует запросы, ACL (Access Control List) ограничивает административные маршруты по IP.',
+ refs:['ops/defense/waf/nginx.conf','ops/defense/waf/filter.lua','app/main.py · guards()'],
+ variants:[
+ {name:'Разрешённый запрос',lanes:['browser','waf','lb','api'],steps:[
+  ['browser','waf','TLS 1.2 / 1.3','Клиент проверяет серверный сертификат, после согласования ключей HTTP передаётся в зашифрованном канале.','request'],
+  ['waf','waf','IP ACL · admin','Для /shop/api/admin/ проверяется allowlist по адресу TCP-соединения, переданный клиентом заголовок X-Real-IP не используется как источник ACL.','logic'],
+  ['waf','waf','Метод / Content-Type','Разрешены GET, HEAD, POST, PUT, DELETE. Для POST и PUT нужен application/json. Размер тела ограничен 16 KiB.','logic'],
+  ['waf','waf','10 запросов / 60 секунд','OpenResty проверяет скользящее окно по IP в общей памяти под блокировкой.','logic'],
+  ['waf','lb','HTTP: запрос разрешён','Прокси передаёт запрос в HAProxy. TLS завершается на WAF.','request'],
+  ['lb','api','Маршрутизация API','В FastAPI дополнительные проверки Origin и X-Shop-Request для изменяющих операций, сессия и права в нужных маршрутах.','request']
+ ],result:'Внешний запрос проходит несколько уровней защиты до изменения данных.',context:'IP ACL ограничивает вход, RBAC проверяет полномочия пользователя внутри приложения.'},
+ {name:'Лимит превышен',lanes:['browser','waf','lb'],steps:[
+  ['browser','waf','Одиннадцатый запрос','В окне последних 60 секунд уже учтено десять разрешённых запросов.','request'],
+  ['waf','waf','Проверка окна','OpenResty удерживает блокировку по IP, поэтому параллельные запросы учитываются согласованно.','logic'],
+  ['waf','browser','429 Too Many Requests','Ответ содержит Retry-After. Причина rate_limit записывается в журнал. Дальше в HAProxy запрос не передаётся.','error']
+ ],result:'В проверке 17 декабря первые десять запросов получили 200, следующий — 429.',stats:[['10','разрешено за 60 с'],['429','ответ при превышении']],context:'Учитываются HTML, ресурсы и API. Внутренний k6 маршрутизируется отдельно.'},
+ {name:'Другие запреты',lanes:['browser','waf','lb'],steps:[
+  ['browser','waf','Запрос HTTP','OpenResty проверяет правила в определённом порядке.','request'],
+  ['waf','waf','ACL / метод / формат','Административный IP вне allowlist даёт 403. Запрещённый метод — 405. Другой Content-Type для POST/PUT — 415.','logic'],
+  ['waf','browser','4xx Forbidden / Reject','В журнале сохраняется причина ip_acl, method или media_type. Запрос останавливается на границе.','error']
+ ],result:'При нарушении одного из правил возвращается соответствующая ошибка HTTP, backend её не обрабатывает.',context:'Проверенные коды ACL, метода и формата — 403, 405, 415.'}
+ ]
+},
+{
+ id:'networks',group:2,title:'Сегментация и сетевой firewall',
+ intro:'Docker-сети определяют, где компоненты находятся. Правила iptables OUTPUT внутри сетевых пространств контейнеров ограничивают исходящие соединения.',
+ refs:['compose.yml','compose.defense.yml','ops/firewall.sh','tests/defense-network.sh'],
+ variants:[
+ {name:'Разрешённый маршрут',lanes:['waf','lb','api','db','redis','rabbit'],steps:[
+  ['waf','lb','edge · TCP 8080','Разрешён маршрут OpenResty к HAProxy по сети edge.','request'],
+  ['lb','api','front · TCP 8000','HAProxy может подключаться к api и api2, а также к Nginx по 80.','request'],
+  ['api','db','data · TCP 5432','API может подключаться к обоим экземплярам PostgreSQL.','data'],
+  ['api','redis','cache · TCP 6379','Доступ к Redis разрешён только подходящим приложением.','data'],
+  ['api','rabbit','events · TCP 5672','API публикует события, worker потребляет сообщения через сеть events.','event']
+ ],result:'Обычные маршруты приложения проходят по явно разрешённым TCP-портам.',context:'observe — мониторинг, logs — журналы, coordination — Patroni/etcd, load — нагрузка. В firewall также разрешён локальный и ответный трафик.'},
+ {name:'Запрет соединения',lanes:['web','worker','firewall','db','redis'],steps:[
+  ['web','firewall','Попытка TCP к БД','Контейнер витрины не имеет разрешения отправлять исходящие пакеты к PostgreSQL.','request'],
+  ['firewall','web','OUTPUT DROP','Пакет отклоняется или соединение не устанавливается.','error'],
+  ['worker','firewall','Попытка TCP к Redis','Worker не использует кэш каталога, соответствующего разрешения в OUTPUT нет.','request'],
+  ['firewall','worker','OUTPUT DROP','Соединение с Redis блокируется.','error']
+ ],result:'Тесты запретов подтверждены в 17 декабря вместе с разрешёнными маршрутами.',context:'Правила применены в сетевых пространствах контейнеров проекта. Защита хоста остаётся отдельной границей.'}
+ ]
+},
+{
+ id:'tls',group:2,title:'Сертификат HTTPS и его замена',
+ intro:'Локальный удостоверяющий центр подписывает серверный сертификат, OpenResty использует его для TLS. Приватный ключ CA находится вне каталога, подключаемого к прокси.',
+ refs:['ops/defense/cert.sh','ops/defense/ca.conf','ops/defense/waf/nginx.conf','evidence/defense-tls.log'],
+ variants:[
+ {name:'TLS-соединение',lanes:['browser','waf','lb'],steps:[
+  ['browser','waf','ClientHello','Браузер начинает согласование TLS и передаёт поддерживаемые версии и наборы шифров.','request'],
+  ['waf','browser','Сертификат + handshake','OpenResty предъявляет серверный сертификат для localhost. Клиент проверяет подпись CA, срок, имя и завершает согласование ключей.','result'],
+  ['browser','waf','Зашифрованный HTTP','HTTP обрабатывается OpenResty после расшифровки.','request'],
+  ['waf','lb','Внутренний HTTP','Разрешённый WAF запрос передаётся по приватной сети edge.','request']
+ ],result:'На внешнем входе локального магазина работают TLS 1.2 и TLS 1.3. Фактический тест использовал TLS 1.3.',context:'Учебный CA должен быть доверенным для проверяющего клиента.'},
+ {name:'Ротация и отзыв',lanes:['operator','certs','waf','browser'],steps:[
+  ['operator','certs','Новый ключ и сертификат','Скрипт cert.sh создаёт новый ключ, выпускает и устанавливает серверный сертификат.','data'],
+  ['operator','certs','CRL · отзыв старого','Прежний серийный номер добавляется в список отозванных сертификатов CA.','data'],
+  ['operator','waf','nginx -t / reload','Конфигурация проверяется, OpenResty подхватывает новый сертификат при перезагрузке.','request'],
+  ['waf','browser','Новый сертификат','Новые TLS-соединения используют замену.','result'],
+  ['operator','operator','openssl verify -crl_check','Проверка с актуальным CRL подтверждает отзыв прежнего сертификата.','logic']
+ ],result:'После ротации новый сертификат подтверждён TLS-проверкой, старый возвращал certificate revoked.',context:'CRL означает Certificate Revocation List. Для проверки отзыва потребителю нужен актуальный CRL.'}
+ ]
+},
+{
+ id:'balance',group:2,title:'Балансировка HAProxy',
+ intro:'Две API-реплики обслуживают общий HTTP-интерфейс. HAProxy распределяет запросы, проверяет readiness и перестаёт выбирать отказавший экземпляр.',
+ refs:['ops/defense/haproxy.cfg','tests/defense-load.js','evidence/defense-load.log'],
+ variants:[
+ {name:'Обе реплики работают',lanes:['k6','lb','api1','api2'],steps:[
+  ['lb','api1','GET /api/health','HAProxy выполняет health check с интервалом 2 секунды.','request'],
+  ['lb','api2','GET /api/health','Вторая реплика проверяется независимо. Оба обработчика проверяют подключение к PostgreSQL.','request'],
+  ['k6','lb','GET /shop/api/products','Нагрузочный генератор читает каталог через отдельный внутренний слушатель HAProxy :8081.','request'],
+  ['lb','api1','round robin','HAProxy выбирает первую доступную реплику.','request'],
+  ['api1','lb','200 · catalog','Ответ с именем api в X-Shop-Instance.','result'],
+  ['k6','lb','Следующий GET','Следующее обращение от тестового клиента.','request'],
+  ['lb','api2','round robin','При доступной второй реплике запрос направляется на api2.','request'],
+  ['api2','lb','200 · catalog','Балансировщик получает ответ от второй реплики.','result'],
+  ['lb','k6','Ответы / X-Shop-Instance','k6 фиксирует время и код ответа, подсчитывает ответы обоих экземпляров.','result']
+ ],result:'В финальном нагрузочном прогоне 17 декабря все 401 обращения успешно завершились. p95 HTTP-задержки составил 3,62 мс.',stats:[['401','запрос'],['203 / 198','api / api2'],['3,62 мс','p95']],context:'k6 шёл через внутренний GET-слушатель, внешний строгий лимит WAF измерялся отдельно.'},
+ {name:'API 2 недоступна',lanes:['browser','lb','api1','api2'],steps:[
+  ['lb','api2','GET /api/health','HAProxy обнаруживает неуспешную проверку второй реплики. В конфиге fall=2.','request'],
+  ['api2','lb','Нет успешного ответа','После двух неудачных проверок сервер исключается из доступных.','error'],
+  ['browser','lb','HTTP-запрос','Новый запрос прошёл входной WAF и дошёл до балансировщика.','request'],
+  ['lb','api1','Выбор живого API','HAProxy отправляет обращение на доступную api.','request'],
+  ['api1','lb','200 OK','Первая реплика возвращает результат.','result'],
+  ['lb','browser','200 · X-Shop-Instance: api','Клиент получает ответ при выключенной второй реплике.','result']
+ ],result:'В испытании на выключенной api2 три запроса обслужила api. После возврата и двух успешных проверок api2 снова включается в балансировку.',context:'Если обе реплики не готовы, HAProxy возвращает 503. Переход во всех случаях зависит от health checks.'}
+ ]
+},
+{
+ id:'postgres',group:2,title:'PostgreSQL: репликация и failover',
+ intro:'Два экземпляра PostgreSQL постоянно работают под Patroni. etcd хранит право быть основным узлом. API и worker выбирают writable primary из двух адресов подключения.',
+ refs:['ops/defense/postgres/patroni.yml','compose.defense.yml · postgres, standby, etcd','tests/defense-db-failover.py','evidence/defense-database-auto-failover.json'],
+ variants:[
+ {name:'Штатная синхронная репликация',lanes:['api','nodeA','etcd','nodeB'],steps:[
+  ['nodeA','etcd','Продление лидерства','Patroni основного узла обновляет запись о лидере в etcd. TTL — 20 секунд, loop_wait — 3 секунды.','data'],
+  ['api','nodeA','Транзакция заказа','Драйвер выбирает primary по target_session_attrs=read-write.','data'],
+  ['nodeA','nodeB','Поток WAL','Журнал предзаписи изменений передаётся резервному PostgreSQL.','data'],
+  ['nodeB','nodeA','Подтверждение WAL','При доступной синхронной реплике primary ждёт подтверждения синхронной записи.','result'],
+  ['nodeA','api','COMMIT','Заказ зафиксирован. При недоступной синхронной реплике конфигурация разрешает работу primary без неё.','result']
+ ],result:'При нормальной работе один узел принимает запись, второй реплицирует WAL. Роли контролируются через DCS (Distributed Configuration Store) etcd.',context:'Один Docker-хост и один etcd являются общими точками отказа. Синхронный режим защищает подтверждённые записи при доступной синхронной реплике.'},
+ {name:'Падение primary',lanes:['nodeA','etcd','nodeB','api','lb','browser'],steps:[
+  ['nodeA','nodeA','SIGKILL primary','В локальном испытании текущий лидер принудительно остановлен, прежний узел остаётся выключенным.','error'],
+  ['nodeA','etcd','Лидерство не продлевается','До истечения TTL Patroni прежнего лидера не может обновить запись.','warning'],
+  ['nodeB','etcd','Захват лидерства','После истечения права на лидерство Patroni синхронной реплики проверяет возможность повышения и захватывает лидерство.','data'],
+  ['nodeB','nodeB','Promote → writable','Резервный PostgreSQL завершает recovery, становится primary и принимает запись.','logic'],
+  ['api','nodeB','Переподключение пула','Прежние соединения сломаны. psycopg pool создаёт новые к writable-узлу по строке с обоими адресами.','data'],
+  ['lb','api','Readiness восстановлен','После успешных app-health и проверок балансировщика HAProxy снова маршрутизирует запросы.','request'],
+  ['browser','lb','Новый заказ + PDF','Тест обращается к магазину через OpenResty и HAProxy. API оформляет заказ, а worker готовит PDF при выключенном прежнем primary.','request'],
+  ['nodeA','nodeB','Бывший primary → standby','После безопасного повторного запуска Patroni возвращает бывший основной узел как реплику нового лидера.','data']
+ ],result:'19 декабря проверены оба направления переключения. Новая запись и PDF прошли при исходном primary, оставшемся выключенным; API и worker не перезапускались.',stats:[['24,10 с','повышение standby'],['50,84 с','восстановление HTTP'],['2','проверенных направления']],context:'Время включает автоматическое повышение, восстановление соединений и повторную проверку HAProxy. Это испытание отказа одного узла в локальной VM, а не отказа всего хоста.'}
+ ]
+},
+{
+ id:'broker-ha',group:2,title:'RabbitMQ: отказ лидера',
+ intro:'В сценарии отказоустойчивости очередь shop.documents расширяется до трёх узлов RabbitMQ. Quorum queue использует большинство для согласования состояния.',
+ refs:['ops/failover-broker.py','compose.ha.yml','app/common.py · broker()','evidence/defense-broker-failover.json'],
+ variants:[{name:'Лидер выключен',lanes:['outbox','r1','r2','r3','worker'],steps:[
+  ['outbox','r1','Публикация задачи','Отправитель посылает событие с order_id. В испытании лидер — исходный узел rabbit.','event'],
+  ['r1','r2','Репликация журнала','Лидер согласует состояние очереди с узлом rabbit2.','data'],
+  ['r1','r3','Репликация журнала','Третья реплика участвует в quorum queue.','data'],
+  ['r1','outbox','Publisher confirm','После согласования публикация получает подтверждение.','result'],
+  ['r1','r1','SIGKILL лидера','Исходный узел принудительно выключен.','error'],
+  ['r2','r3','Выбор нового лидера','Два оставшихся узла сохраняют большинство и выбирают лидера.','data'],
+  ['outbox','r2','Новое сообщение','Клиент брокера выбирает доступный адрес из AMQP_URLS; лидер оставшейся пары принимает публикации.','event'],
+  ['r2','worker','Delivery','Worker вновь подключается к доступному RabbitMQ и обрабатывает подтверждённую ранее и новую задачи.','event'],
+  ['worker','r2','basic_ack','После формирования PDF обе задачи подтверждаются.','result']
+ ],result:'В испытании 17 декабря два PDF стали готовы за 7,09 с, исходный RabbitMQ во время обработки оставался выключенным.',stats:[['3','члена очереди в тесте'],['2','узла нужны большинству'],['7,09 с','обработка двух заказов']],context:'Граф показывает один возможный новый лидер. В обычном режиме проекта после демонстрации дополнительные брокеры выключаются, очередь возвращается к одному узлу.'}]
+},
+{
+ id:'backup',group:2,title:'Резервное копирование и восстановление',
+ intro:'Сценарий копирования определяет активный PostgreSQL, сохраняет логический дамп и архив документов, затем проверяет восстановление.',
+ refs:['ops/backup.py','ops/defense/db.py · primary_service()','evidence/defense-backup-restore.json'],
+ variants:[{name:'Создание и проверка копии',lanes:['operator','backup','db','volume','copies','verifydb'],steps:[
+  ['operator','backup','Запуск backup','Вызывается сценарий резервного копирования локального стенда. Он определяет writable primary.','request'],
+  ['backup','db','pg_dump -Fc','Получает логический дамп базы shop в формате custom.','data'],
+  ['backup','volume','tar /documents','Копирует содержимое volume документов.','data'],
+  ['backup','copies','dump + tar + SHA256','Сохраняет файлы и записывает их размеры и контрольные суммы в manifest.','data'],
+  ['backup','verifydb','CREATE временной БД','Создаётся отдельная проверочная база shop_restore_verify на активном PostgreSQL.','data'],
+  ['copies','verifydb','pg_restore','Содержимое дампа восстанавливается во временную БД.','data'],
+  ['verifydb','backup','COUNT / последний заказ','Проверяются таблицы и присутствие последнего заказа. Временная база затем удаляется.','result']
+ ],result:'19 декабря после переключения PostgreSQL дамп был успешно восстановлен и последний заказ подтверждён в проверочной БД.',context:'Бэкап находится локально. Он защищает от отдельных ошибок данных, но хранится на том же хосте, поэтому потеря всего хоста требует внешней копии.'}]
+},
+{
+ id:'metrics',group:3,title:'Метрики Prometheus и Grafana',
+ intro:'Prometheus периодически собирает числовые показатели. Grafana выполняет запросы к Prometheus и показывает графики.',
+ refs:['ops/defense/monitoring/prometheus.yml','app/metrics.py','ops/defense/grafana/dashboards/shop.json','evidence/defense-patroni-metrics.json'],
+ variants:[
+ {name:'Метрики приложения',lanes:['api1','api2','worker','prom','grafana'],steps:[
+  ['prom','api1','GET /metrics','Prometheus опрашивает API с интервалом 10 секунд.','request'],
+  ['api1','prom','Counters / histogram','Экспортируются запросы, задержки, чтения каталога и публикации outbox.','data'],
+  ['prom','api2','GET /metrics','Вторая реплика отдаёт собственные значения.','request'],
+  ['api2','prom','Counters / histogram','Prometheus хранит отдельные ряды для второго instance.','data'],
+  ['prom','worker','GET :9101/metrics','Отдельный HTTP-экспорт worker сообщает число подготовленных документов.','request'],
+  ['worker','prom','shop_documents_ready','Метрика добавляется к временным рядам.','data'],
+  ['grafana','prom','PromQL','Grafana запрашивает показатели и агрегирует данные для графиков.','request'],
+  ['prom','grafana','Time series','Grafana показывает RPS, p95, кэш, публикации и PDF.','result']
+ ],result:'Показатели каждой реплики доступны независимо, поэтому виден баланс нагрузки и состояние обработки.',context:'Сбор pull-моделью: Prometheus инициирует запросы к приложениям.'},
+ {name:'Инфраструктура и БД',lanes:['db','redis','exporter','prom','grafana'],steps:[
+  ['prom','exporter','GET /metrics','Prometheus опрашивает экспортеры PostgreSQL, Redis, Nginx и Linux.','request'],
+  ['exporter','db','Запрос системных метрик','Экспортер читает статистику PostgreSQL через роль shop_monitor.','data'],
+  ['exporter','redis','INFO','Экспортер Redis получает внутренние счётчики.','data'],
+  ['exporter','prom','Метрики инфраструктуры','Prometheus сохраняет up, pg_up, redis_up и другие показатели. HAProxy, RabbitMQ, Patroni и etcd имеют собственные endpoint.','data'],
+  ['grafana','prom','patroni_primary / up','Дашборд запрашивает роль primary и доступность целей.','request'],
+  ['prom','grafana','Значения по instance','Графана отображает активный PostgreSQL и изменения роли во времени.','result']
+ ],result:'19 декабря подтверждены 19 доступных целей, ровно один Patroni primary и два здоровых PostgreSQL exporter.',stats:[['19','целей up'],['1','primary'],['2','экспортера PG']],context:'up означает, что Prometheus успешно получил метрики. Доступность приложения проверяется отдельным health check.'}
+ ]
+},
+{
+ id:'logs',group:3,title:'Централизованные журналы ELK',
+ intro:'ELK объединяет Elasticsearch, Logstash и Kibana. Логи контейнеров доставляются Docker в форме GELF (Graylog Extended Log Format).',
+ refs:['compose.defense.yml · central-logs','ops/defense/elk/pipeline.conf','ops/defense/elk/index-policy.json'],
+ variants:[{name:'Запрет WAF в журнале',lanes:['waf','docker','logstash','elastic','kibana'],steps:[
+  ['waf','docker','JSON в stdout','OpenResty пишет статус, IP, метод, причину решения WAF и статус upstream.','event'],
+  ['docker','logstash','GELF UDP','Docker направляет записи контейнеров Logstash. Используется неблокирующая доставка и локальный кэш логов Docker.','event'],
+  ['logstash','logstash','Разбор JSON','Пайплайн распознаёт сообщения WAF и помещает поля в shop_http.','logic'],
+  ['logstash','elastic','Индексация','Логи записываются в дневной индекс quiet-desk-logs-*.','data'],
+  ['kibana','elastic','Поиск / фильтрация','Discover отправляет запрос к индексированным событиям.','request'],
+  ['elastic','kibana','Записи журнала','Интерфейс показывает время, компонент, причину WAF и HTTP-статус.','result']
+ ],result:'События можно фильтровать по типу, причине и времени. Записи WAF служат источником правил безопасности.',context:'Срок хранения индексов 3 дня. UDP не гарантирует доставку каждой записи при перегрузке.'}]
+},
+{
+ id:'alerts',group:3,title:'Мониторинг ИБ и уведомления',
+ intro:'Приложение security-events подсчитывает события WAF в Elasticsearch. Prometheus вычисляет правила, Alertmanager доставляет уведомление на локальный webhook.',
+ refs:['ops/defense/elk/security_events.py','ops/defense/monitoring/security-rules.yml','ops/defense/monitoring/alertmanager.yml','evidence/defense.json'],
+ variants:[
+ {name:'Warning · запреты WAF',lanes:['waf','elastic','security','prom','alert','kibana'],steps:[
+  ['waf','elastic','Запреты в журнале','События приходят через Docker и Logstash, показанные в отдельном потоке ELK.','event'],
+  ['prom','security','GET /metrics','Prometheus опрашивает security-events каждые 10 секунд.','request'],
+  ['security','elastic','Search · now-2m','Сервис считает записи shop_http.reason из списка причин отказов за 2 минуты.','data'],
+  ['elastic','security','Количество отказов','Elasticsearch возвращает агрегации событий.','result'],
+  ['security','prom','shop_security_events_last_2m','При event=denied и количестве ≥3 правило ShopPolicyBlocks становится активным после for: 5s.','data'],
+  ['prom','alert','Firing · warning','Prometheus отправляет сработавшее правило в Alertmanager.','event'],
+  ['alert','security','POST /alerts','Alertmanager доставляет webhook, получатель принимает JSON и возвращает 204.','event'],
+  ['security','elastic','shop_alert.state=firing','Получатель пишет событие в stdout. Docker и Logstash индексируют подтверждение доставки.','event'],
+  ['elastic','kibana','Discover · результат','Оператор видит запись предупреждения и её severity.','result']
+ ],result:'В испытании получено подтверждение ShopPolicyBlocks severity=warning.',context:'group_wait Alertmanager — 3 секунды. Полное время доставки зависит также от опроса, вычисления и индексации.'},
+ {name:'Critical · 5xx',lanes:['lb','waf','elastic','security','prom','alert'],steps:[
+  ['lb','waf','503 · нет здоровых API','При контролируемой остановке обеих API-реплик балансировщик формирует 503.','error'],
+  ['waf','elastic','HTTP 503 в журнале','Лог WAF с ошибкой проходит через Docker GELF и Logstash.','event'],
+  ['prom','security','GET /metrics','Сервис security-events опрашивает Elasticsearch.','request'],
+  ['security','elastic','Search · HTTP ≥500','Подсчитываются ошибки WAF за последние две минуты.','data'],
+  ['security','prom','event=failed · >0','Правило ShopGatewayServerErrors срабатывает после for: 5s.','data'],
+  ['prom','alert','Firing · critical','Prometheus отправляет критический алерт.','event'],
+  ['alert','security','POST /alerts','Alertmanager доставляет предупреждение об отказе.','event'],
+  ['security','elastic','Доставка зафиксирована','Полученное уведомление индексируется как shop_alert. После исчезновения условия приходит resolved.','event']
+ ],result:'В отчёте найдены оба полученных уведомления — warning и critical.',stats:[['warning','ShopPolicyBlocks'],['critical','ShopGatewayServerErrors']],context:'Это демонстрация мониторинга собственного локального стенда.'}
+ ]
+},
+{
+ id:'deploy',group:3,title:'Сборка и запуск стенда',
+ intro:'Локальный профиль запускает учебный проект с Docker Compose. Сервисы приложения, наблюдаемость и репликация описаны декларативной конфигурацией.',
+ refs:['ops/defense.sh · up','compose.yml, compose.ha.yml, compose.defense.yml','ops/defense/migrate-db.py','ops/db-init.py','ops/firewall.sh'],
+ variants:[{name:'Развернуть приложение',lanes:['operator','compose','docker','db','api','firewall'],steps:[
+  ['operator','compose','bash ops/defense.sh up','Сценарий готовит окружение и сертификат при необходимости. Генерируемые секреты хранятся локально.','request'],
+  ['compose','docker','docker build','Собираются образы API/worker, витрины и PostgreSQL с Patroni.','request'],
+  ['compose','docker','up · ELK / etcd','Запускаются компоненты логирования и координатор Patroni.','request'],
+  ['compose','db','up · primary + standby','Для нового кластера поднимаются БД. При миграции существующего экземпляра сначала создаётся резервная копия.','data'],
+  ['compose','db','db-init.py','На действующем primary создаются схема и необходимые роли базы.','data'],
+  ['compose','api','up · wait health','Запускаются API, worker, витрина, прокси и остальные сервисы. Проверяется состояние контейнеров.','request'],
+  ['compose','firewall','Применить OUTPUT','Сценарий применяет сетевые разрешения в пространствах соответствующих контейнеров локального Docker-хоста.','logic'],
+  ['api','operator','GET /api/health → 200','После готовности приложение доступно через защищённый вход.','result']
+ ],result:'На 19 декабря локальный стенд включал 24 работающих сервиса. Внешний HTTPS-вход опубликован на localhost:18443.',context:'Граф относится к local defense Compose в Colima. Публичный VPS использует отдельный профиль.'}]
+}
+];
+// Node captions describe the state after the selected step of the scenario.
+const states = {
+  'catalog/0': {2:{redis:['catalog:v1 отсутствует','']},5:{redis:['catalog:v1 · TTL 30 с','ready']}},
+  'catalog/2': {2:{redis:['недоступен','down']}},
+  'order/0': {1:{db:['транзакция заказа','']},6:{db:['accepted + outbox сохранены','ready']}},
+  'outbox/0': {0:{db:['published_at = NULL','']},4:{db:['published_at записан','ready']}},
+  'outbox/1': {2:{rabbit:['публикация недоступна','down']},3:{db:['outbox остаётся pending','']}},
+  'pdf/0': {4:{volume:['PDF сохранён','ready']},5:{db:['document_ready','ready']}},
+  'balance/1': {1:{api2:['исключён health check','down']},3:{api1:['активная реплика','ready']}},
+  'postgres/1': {
+    0:{nodeA:['primary остановлен','down']},
+    2:{nodeB:['standby получил лидерство','']},
+    3:{nodeB:['новый primary · writable','ready']},
+    5:{api:['соединение восстановлено','ready'],lb:['API снова доступны','ready']},
+    7:{nodeA:['standby · streaming','ready']}
+  },
+  'broker-ha/0': {
+    4:{r1:['исходный лидер выключен','down']},
+    5:{r2:['новый лидер (пример)','ready'],r3:['реплика','']},
+    8:{worker:['два PDF готовы','ready']}
+  },
+  'waf/1': {2:{waf:['429 · rate_limit','']}},
+  'alerts/1': {0:{lb:['503 · API недоступны','down']},5:{alert:['critical · firing','down']},7:{security:['webhook получен','ready']}}
+};
+const $ = id => document.getElementById(id);
+const E = {
+  nav:$('nav'), choose:$('choose'), group:$('group'), title:$('title'), intro:$('intro'),
+  variants:$('variants'), play:$('play'), prev:$('prev'), next:$('next'), reset:$('reset'),
+  counter:$('counter'), progress:$('progress'), phase:$('phase'), message:$('message'),
+  routing:$('routing'), detail:$('detail'), graph:$('graph'), nodes:$('nodes'), edges:$('edges'),
+  steps:$('steps'), stats:$('stats'), result:$('result'), refs:$('refs'), context:$('context')
+};
+const kinds = {
+  request:{name:'Запрос',color:'#2e6a4b'}, data:{name:'Данные',color:'#2d606d'},
+  event:{name:'Событие',color:'#6a507e'}, result:{name:'Ответ',color:'#2e6a4b'},
+  warning:{name:'Ожидание / ограничение',color:'#80571d'},
+  error:{name:'Отказ',color:'#9c3d37'}, logic:{name:'Операция компонента',color:'#585b47'}
+};
+const view = {flow:0, variant:0, step:0, playing:false, timer:null, frame:null, time:0};
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let nodeElements = new Map(), columns = 0, edgeList = [];
+
+function element(tag, classes, value) {
+  const el = document.createElement(tag);
+  if (classes) el.className = classes;
+  if (value !== undefined) el.textContent = value;
+  return el;
+}
+function scenario() { return F[view.flow].variants[view.variant]; }
+function stepInfo() { return scenario().steps[view.step]; }
+
+function validateData() {
+  const ids = new Set();
+  for (const flow of F) {
+    if (ids.has(flow.id)) throw new Error('Duplicate flow ' + flow.id);
+    ids.add(flow.id);
+    for (const variant of flow.variants) {
+      const members = new Set(variant.lanes);
+      if (members.size !== variant.lanes.length || !variant.steps.length) throw new Error('Invalid participants ' + flow.id);
+      for (const id of members) if (!N[id]) throw new Error('Unknown participant ' + id);
+      for (const [from,to,label,detail,kind] of variant.steps) {
+        if (!members.has(from) || !members.has(to) || !label || !detail || !kinds[kind]) throw new Error('Invalid edge ' + flow.id + ' ' + label);
+      }
+    }
+  }
+}
+
+function buildNav() {
+  G.forEach((name,group)=>{
+    E.nav.append(element('div','section-name',name));
+    const optgroup = element('optgroup');
+    optgroup.label = name;
+    F.forEach((flow,index)=>{
+      if (flow.group !== group) return;
+      const navBtn = element('button'), number = element('span','index',String(index+1).padStart(2,'0'));
+      navBtn.type = 'button'; navBtn.dataset.index = index;
+      navBtn.append(number, element('span','',flow.title));
+      navBtn.addEventListener('click',()=>chooseFlow(index));
+      E.nav.append(navBtn);
+      const option = element('option','',flow.title); option.value = index;
+      optgroup.append(option);
+    });
+    E.choose.append(optgroup);
+  });
+  E.choose.addEventListener('change',()=>chooseFlow(Number(E.choose.value)));
+}
+
+function stop() {
+  view.playing=false;
+  clearInterval(view.timer); view.timer=null;
+  if (view.frame !== null) cancelAnimationFrame(view.frame);
+  view.frame=null;
+  E.play.textContent='▶ Воспроизвести';
+}
+function play() {
+  if (view.playing) { stop(); draw(); return; }
+  if (view.step === scenario().steps.length-1) selectStep(0,false);
+  view.playing=true; view.time=performance.now();
+  E.play.textContent='Ⅱ Пауза';
+  view.timer=setInterval(()=>{
+    if (view.step >= scenario().steps.length-1) { stop(); draw(); return; }
+    selectStep(view.step+1,false);
+  },2800);
+  if (!reducedMotion.matches) {
+    const animate=()=>{ if (view.playing) { draw(); view.frame=requestAnimationFrame(animate); } };
+    view.frame=requestAnimationFrame(animate);
+  }
+  draw();
+}
+function chooseFlow(index, variant=0, syncHash=true) {
+  if (!F[index] || !F[index].variants[variant]) return;
+  stop();
+  view.flow=index; view.variant=variant; view.step=0;
+  render();
+  if (syncHash) history.replaceState(null,'','#'+F[index].id+'/'+variant);
+}
+function chooseVariant(index) { chooseFlow(view.flow,index); }
+function selectStep(index, manual=true) {
+  if (index<0 || index>=scenario().steps.length) return;
+  if (manual) stop();
+  view.step=index; view.time=performance.now();
+  updateActive();
+}
+
+function buildEdges(steps) {
+  const both = new Map();
+  for (const [from,to,,,kind] of steps) {
+    const id=from+'>'+to;
+    if (!both.has(id)) both.set(id,{from,to,kind});
+  }
+  return [...both.values()];
+}
+
+function render() {
+  const flow=F[view.flow], variant=scenario();
+  E.group.textContent=G[flow.group];
+  E.title.textContent=flow.title;
+  E.intro.textContent=flow.intro;
+  E.choose.value=view.flow;
+  for (const button of E.nav.querySelectorAll('button')) {
+    if (Number(button.dataset.index)===view.flow) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+  E.variants.replaceChildren();
+  E.variants.hidden=flow.variants.length<2;
+  flow.variants.forEach((item,index)=>{
+    const b=element('button','variant',item.name); b.type='button';
+    b.setAttribute('aria-pressed',String(index===view.variant));
+    b.addEventListener('click',()=>chooseVariant(index));
+    E.variants.append(b);
+  });
+  E.nodes.replaceChildren(); nodeElements.clear(); columns=0;
+  variant.lanes.forEach(id=>{
+    const [label,subtitle,type]=N[id], card=element('div','node '+type);
+    card.append(element('span','role'),element('span','node-title',label),element('small','',subtitle));
+    E.nodes.append(card); nodeElements.set(id,card);
+  });
+  E.steps.replaceChildren();
+  variant.steps.forEach(([from,to,label,detail,kind],index)=>{
+    const button=element('button','step'); button.type='button'; button.dataset.kind=kind;
+    const body=element('span');
+    body.append(element('span','route',from===to ? N[from][0]+' · локально' : N[from][0]+' → '+N[to][0]),element('span','label',label));
+    button.append(element('span','seq',String(index+1).padStart(2,'0')),body);
+    button.addEventListener('click',()=>selectStep(index));
+    E.steps.append(button);
+  });
+  E.stats.replaceChildren();
+  (variant.stats||[]).forEach(([value,label])=>{
+    const stat=element('div','stat'); stat.append(element('b','',value),element('small','',label)); E.stats.append(stat);
+  });
+  E.result.textContent=variant.result;
+  E.refs.replaceChildren(...flow.refs.map(ref=>element('code','',ref)));
+  E.context.textContent=variant.context+(flow.group<=1&&flow.id!=='entry'?' Внешний HTTP проходит через OpenResty и HAProxy, см. поток «Вход в приложение».':'');
+  edgeList=buildEdges(variant.steps);
+  E.graph.setAttribute('aria-label','Граф: '+flow.title+' — '+variant.name+'. Компоненты: '+variant.lanes.map(id=>N[id][0]).join(', ')+'. Описание рёбер доступно в списке шагов.');
+  layout();
+  updateActive();
+}
+function updateActive() {
+  const s=stepInfo(), [from,to,label,detail,kind]=s;
+  const total=scenario().steps.length;
+  E.counter.textContent=(view.step+1)+' / '+total;
+  E.progress.style.width=100*(view.step+1)/total+'%';
+  E.prev.disabled=view.step===0;
+  E.next.disabled=view.step===total-1;
+  E.phase.textContent='ШАГ '+(view.step+1)+' · '+kinds[kind].name;
+  E.message.textContent=label;
+  E.routing.textContent=from===to ? N[from][0]+' · локальная операция' : N[from][0]+' → '+N[to][0];
+  E.detail.textContent=detail;
+  const changes = states[F[view.flow].id+'/'+view.variant] || {};
+  const currentStates = {};
+  for (let i=0;i<=view.step;i++) Object.assign(currentStates, changes[i]);
+  for (const [id,node] of nodeElements) {
+    const [caption, status] = currentStates[id] || [N[id][1], ''];
+    node.querySelector('small').textContent=caption;
+    node.classList.toggle('down', status==='down');
+    node.classList.toggle('ready', status==='ready');
+    const active=id===from||id===to;
+    node.classList.toggle('touched',active);
+    node.style.setProperty('--active-color',kinds[kind].color);
+    node.querySelector('.role').textContent=active ? from===to?'ОПЕРАЦИЯ':id===from?'ОТПРАВИТЕЛЬ':'ПОЛУЧАТЕЛЬ' : '';
+  }
+  [...E.steps.children].forEach((button,index)=>{
+    const active=index===view.step;
+    button.classList.toggle('active',active);
+    button.setAttribute('aria-pressed',String(active));
+  });
+  draw();
+}
+
+function layout() {
+  const n=scenario().lanes.length, w=E.graph.clientWidth;
+  let c=w<470?2:w<770?3:n<=4?n:n<=6?3:4;
+  c=Math.min(n,c);
+  if (columns!==c) {
+    columns=c;
+    E.nodes.style.setProperty('--columns',c);
+    scenario().lanes.forEach((id,index)=>{
+      const row=Math.floor(index/c), offset=index%c;
+      const el=nodeElements.get(id);
+      el.style.gridColumn=String(row%2===0?offset+1:c-offset);
+      el.style.gridRow=String(row+1);
+    });
+  }
+}
+function rects() {
+  const origin=E.graph.getBoundingClientRect(), map=new Map();
+  for (const [id,node] of nodeElements) {
+    const r=node.getBoundingClientRect();
+    const l=r.left-origin.left,t=r.top-origin.top,b=t+r.height,ri=l+r.width;
+    map.set(id,{left:l,top:t,right:ri,bottom:b,x:(l+ri)/2,y:(t+b)/2,row:Number(node.style.gridRow),col:Number(node.style.gridColumn)});
+  }
+  return map;
+}
+function pathFor(edge, boxes, width) {
+  const a=boxes.get(edge.from), b=boxes.get(edge.to);
+  if (edge.from===edge.to) {
+    // Loop on the right of a node for an operation inside the same component.
+    return [[a.right,a.y+12],[a.right+15,a.y+12],[a.right+15,a.top+8],[a.right,a.top+8]];
+  }
+  const reverse= edgeList.some(other => other.from===edge.to&&other.to===edge.from);
+  const xsign=b.x>a.x?1:-1, ysign=b.y>a.y?1:-1;
+  if (a.row===b.row) {
+    if (Math.abs(a.col-b.col)===1) {
+      const yoffset=reverse?xsign*-9:0;
+      return [[xsign>0?a.right:a.left,a.y+yoffset],[xsign>0?b.left:b.right,b.y+yoffset]];
+    }
+    const top=xsign>0, outer=top?Math.min(a.top,b.top)-19:Math.max(a.bottom,b.bottom)+19;
+    return [[a.x,top?a.top:a.bottom],[a.x,outer],[b.x,outer],[b.x,top?b.top:b.bottom]];
+  }
+  if (a.col===b.col && Math.abs(a.row-b.row)===1) {
+    const xoffset=reverse?ysign*9:0;
+    return [[a.x+xoffset,ysign>0?a.bottom:a.top],[b.x+xoffset,ysign>0?b.top:b.bottom]];
+  }
+  if (Math.abs(a.row-b.row)===1) {
+    const ay=ysign>0?a.bottom:a.top, by=ysign>0?b.top:b.bottom;
+    const middle=(ay+by)/2+(reverse?ysign*-7:0);
+    const xo=reverse?ysign*9:0;
+    return [[a.x+xo,ay],[a.x+xo,middle],[b.x+xo,middle],[b.x+xo,by]];
+  }
+  // Use the outer gutter for connections that span more than one row.
+  const ay=ysign>0?a.bottom:a.top, by=ysign>0?b.top:b.bottom;
+  const useLeft=a.x+b.x<width;
+  const outer=useLeft ? (reverse?8+ysign*3:9) : width-(reverse?8+ysign*3:9);
+  return [[a.x,ay],[a.x,ay+ysign*18],[outer,ay+ysign*18],[outer,by-ysign*18],[b.x,by-ysign*18],[b.x,by]];
+}
+
+function pointAlong(points,fraction) {
+  const lengths=points.slice(1).map((p,i)=>Math.hypot(p[0]-points[i][0],p[1]-points[i][1]));
+  let offset=lengths.reduce((sum,n)=>sum+n,0)*fraction;
+  for (let i=0;i<lengths.length;i++) {
+    if (offset<=lengths[i] || i===lengths.length-1) {
+      const ratio=lengths[i]?Math.min(1,offset/lengths[i]):0;
+      return [points[i][0]+(points[i+1][0]-points[i][0])*ratio,points[i][1]+(points[i+1][1]-points[i][1])*ratio];
+    }
+    offset-=lengths[i];
+  }
+  return points.at(-1);
+}
+
+function paintEdge(ctx,points,color,kind,active) {
+  if (points.length<2) return;
+  ctx.save();
+  ctx.globalAlpha=active?1:.45;
+  ctx.strokeStyle=color; ctx.fillStyle=color;
+  ctx.lineWidth=active?3:1.55; ctx.lineCap='round'; ctx.lineJoin='round';
+  ctx.setLineDash(kind==='event'?[6,5]:kind==='result'?[2,4]:[]);
+  ctx.beginPath(); ctx.moveTo(...points[0]); for(const point of points.slice(1)) ctx.lineTo(...point); ctx.stroke();
+  ctx.setLineDash([]);
+  const end=points.at(-1), previous=points.at(-2);
+  const angle=Math.atan2(end[1]-previous[1],end[0]-previous[0]);
+  const size=active?9:7, spread=.49;
+  ctx.beginPath();ctx.moveTo(...end);
+  ctx.lineTo(end[0]-size*Math.cos(angle-spread),end[1]-size*Math.sin(angle-spread));
+  ctx.lineTo(end[0]-size*Math.cos(angle+spread),end[1]-size*Math.sin(angle+spread));ctx.closePath();ctx.fill();
+  if (active&&view.playing&&!reducedMotion.matches) {
+    const dot=pointAlong(points,Math.min(.92,Math.max(.06,((performance.now()-view.time)%1850)/1850)));
+    ctx.beginPath();ctx.arc(dot[0],dot[1],4.6,0,2*Math.PI);ctx.fillStyle='#fffdf7';ctx.fill();
+    ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function draw() {
+  if (!nodeElements.size) return;
+  const w=E.graph.clientWidth,h=E.graph.clientHeight,dpr=Math.min(devicePixelRatio||1,2);
+  if (!w||!h) return;
+  const canvas=E.edges;
+  if (canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)) {
+    canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr);
+  }
+  const ctx=canvas.getContext('2d'); if(!ctx)return;
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  const boxes=rects(), [from,to,,,kind]=stepInfo();
+  edgeList.forEach(edge=>{
+    if (edge.from===from&&edge.to===to || edge.from===edge.to) return;
+    paintEdge(ctx,pathFor(edge,boxes,w),kinds[edge.kind].color,edge.kind,false);
+  });
+  paintEdge(ctx,pathFor({from,to,kind},boxes,w),kinds[kind].color,kind,true);
+}
+
+function loadHash() {
+  const [id,variant]=location.hash.slice(1).split('/');
+  const index=F.findIndex(f=>f.id===id);
+  if (index>=0) chooseFlow(index,F[index].variants[Number(variant)]?Number(variant):0,false);
+  else chooseFlow(0,0,false);
+}
+
+E.play.addEventListener('click',play);
+E.prev.addEventListener('click',()=>selectStep(view.step-1));
+E.next.addEventListener('click',()=>selectStep(view.step+1));
+E.reset.addEventListener('click',()=>selectStep(0));
+window.addEventListener('hashchange',loadHash);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+validateData();
+buildNav();
+loadHash();
+new ResizeObserver(()=>{layout(); draw();}).observe(E.graph);
+</script>
+</body>
+</html>

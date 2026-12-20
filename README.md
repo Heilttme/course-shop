@@ -32,6 +32,12 @@ API и worker используют отдельные несуперпользо
 
 Redis хранит только публичный каталог с TTL 30 секунд. При изменении товаров кэш сбрасывается; при недоступности Redis каталог читается из БД. Цена заказа всегда берётся из PostgreSQL.
 
+## Локальный стенд для итоговой защиты
+
+Локальная БД работает под управлением Patroni и etcd с двумя узлами PostgreSQL. При отказе primary синхронная реплика автоматически повышается. API и worker используют строку подключения с двумя адресами и выбирают узел, доступный для записи.
+
+[Запуск и демонстрация всех десяти этапов](docs/defense/README.md). [Интерактивные графы приложения](docs/defense/technical-flows.html). Стенд добавляет HAProxy с двумя API, TLS и WAF, Prometheus с Grafana и централизованные логи ELK с уведомлениями. Для него используются отдельные данные и порты.
+
 ## Развёртывание на текущем сервере
 
 Исходники и рабочий каталог: `/opt/quiet-desk`. Секреты: `.env` и `secrets/admin.txt`, права 0600. Не включать их в архив исходников или презентацию.
@@ -44,17 +50,33 @@ docker compose logs --tail 30 api worker
 bash ops/deploy.sh
 ```
 
-Для новой сборки:
+Отдельный деплой компонента:
 
 ```sh
-mkdir -p build-src
-cp Dockerfile requirements.txt build-src/
-cp -a app build-src/
-DOCKER_BUILDKIT=0 docker build --network host --cgroup-parent course.slice --memory 384m --cpu-quota 40000 -t quiet-desk:local build-src
-bash ops/deploy.sh
+bash ops/deploy-api.sh         # сборка Python-образа и обновление только API
+bash ops/deploy-worker.sh      # сборка Python-образа и обновление только worker
+bash ops/deploy-frontend.sh    # проверка Nginx и обновление только web
+bash ops/deploy-postgres.sh    # применение конфигурации PostgreSQL с существующими данными
+bash ops/deploy-redis.sh       # применение конфигурации Redis
+bash ops/deploy-rabbitmq.sh    # применение конфигурации RabbitMQ с существующими данными
 ```
 
-Собирать только из `build-src`: корень рабочего каталога также содержит данные Docker. `.dockerignore` дополнительно исключает всё, кроме исходников приложения.
+Полный деплой `bash ops/deploy.sh` вызывает эти скрипты последовательно: PostgreSQL → Redis → RabbitMQ → одна сборка образа → API → worker → frontend. `ops/release.sh` сохранён как совместимый вход в полный деплой. Скрипты работают с кодом на сервере; перенос исходников выполняется до их запуска.
+
+Перед запуском можно посмотреть план без изменений:
+
+```sh
+bash ops/deploy.sh --dry-run
+bash ops/deploy-api.sh --dry-run
+```
+
+API и worker обычно собирают образ сами. `--skip-build` использует уже собранный `quiet-desk:local`. Общий образ не означает общий перезапуск: отдельный скрипт обновляет только выбранный сервис. Контекст сборки создаётся во временной папке только из `Dockerfile`, `requirements.txt` и `app/`; Docker storage, секреты и артефакты туда не попадают. Сохраняются ограничения сборки: 384 MiB памяти и 40% одного CPU, группа `course.slice`.
+
+Все реальные запуски требуют подготовленный сервер, `.env`, работающий guardian, защищаемые службы, не менее 1400 MiB свободной RAM и 5 GiB диска. Параллельные деплои блокируются общим lock. После изменения контейнеров приложения заново применяются сетевые правила. Проверяются readiness API, наличие consumer у очереди worker, ответы frontend и состояние защищаемых служб. Неудачный деплой API/worker пытается вернуть предыдущий образ; ошибка полного деплоя после начала обновления приложения возвращает оба прежних образа. Это откат образов приложения, не данных БД или frontend-файлов.
+
+Инфраструктурные скрипты не удаляют volumes, не запускают `down` и не скачивают новые версии образов. Изменение конфигурации может пересоздать выбранный контейнер; Redis при этом теряет временный кэш. Для схемы/ролей БД есть явный флаг `bash ops/deploy-postgres.sh --init-db` (также доступен полному деплою). Он запускает существующую инициализацию, не является системой миграций.
+
+Общий HTTPS-вход по умолчанию не меняется. Только при необходимости обновить маршруты магазина используйте `bash ops/deploy-frontend.sh --edge` или `bash ops/deploy.sh --edge`: этот флаг вызывает существующую настройку маршрутов `/shop/` и проверяемый reload общего Nginx. VPN и Roblox скрипты не перезапускают.
 
 ## Ограничения ресурсов и защита соседних сервисов
 
@@ -104,6 +126,11 @@ python3 ops/failover-broker.py
 | 3 | SQL-схема, CRUD, кэш, публикация/потребление событий | `app/schema.sql`, `acceptance.log`, `resilience.json` |
 | 4 | Сегменты, разрешения/запреты, поломка нужного соединения | `ops/firewall.sh`, `network.json` |
 | 5 | БД primary/standby, отказ узла брокера, backup/restore, параметры обслуживания | `database-failover.json`, `broker-failover.json`, `backup-restore.json`, `SERVICE.md` |
+| 6 | HAProxy, две API-реплики, нагрузка k6 | `tests/defense-load.js`, `evidence/defense-load.log` |
+| 7 | Управление ролями, IP ACL, TLS и ротация | `tests/defense.py`, `ops/defense/cert.sh` |
+| 8 | 10 запросов за 60 секунд, ограничения методов и типа содержимого | `ops/defense/waf/filter.lua`, `evidence/defense.json` |
+| 9 | Prometheus, метрики API и PDF, Grafana | `ops/defense/monitoring/`, `ops/defense/grafana/` |
+| 10 | Docker GELF, Logstash, Elasticsearch, Kibana и доставка алертов | `ops/defense/elk/`, `evidence/defense.json` |
 
 Матрица функциональных и инфраструктурных проверок находится в `docs/OPERATIONS.md`. Ограничение частоты запросов Nginx не заменяет WAF или сетевой Anti-DDoS.
 

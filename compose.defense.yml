@@ -1,0 +1,294 @@
+x-logging: &central-logs
+  driver: gelf
+  options:
+    gelf-address: udp://127.0.0.1:12201
+    tag: '{{.Name}}'
+    mode: non-blocking
+    max-buffer-size: 1m
+    cache-max-size: 5m
+    cache-max-file: '2'
+
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.21
+    command: [etcd, --name=etcd, --data-dir=/etcd-data, --listen-client-urls=http://0.0.0.0:2379, --advertise-client-urls=http://etcd:2379, --listen-peer-urls=http://0.0.0.0:2380, --initial-advertise-peer-urls=http://etcd:2380, --initial-cluster=etcd=http://etcd:2380]
+    volumes: [etcddata:/etcd-data]
+    networks: [coordination]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, etcdctl, --endpoints=http://127.0.0.1:2379, endpoint, health]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    logging: *central-logs
+  postgres:
+    image: quiet-desk-patroni:local
+    command: []
+    cgroup_parent: !reset null
+    environment:
+      <<: &patroni-env
+        PATRONI_SUPERUSER_USERNAME: shop
+        PATRONI_SUPERUSER_PASSWORD: ${POSTGRES_PASSWORD}
+        PATRONI_REPLICATION_USERNAME: shop_repl
+        PATRONI_REPLICATION_PASSWORD: ${PG_REPLICATION_PASSWORD:-}
+        PATRONI_RESTAPI_USERNAME: operator
+        PATRONI_RESTAPI_PASSWORD: ${PG_REPLICATION_PASSWORD:-}
+      PATRONI_NAME: postgres
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: 172.30.92.10:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: 172.30.92.10:8008
+    volumes:
+      - ./ops/defense/postgres/patroni.yml:/etc/patroni/patroni.yml:ro
+    networks:
+      coordination: {}
+    depends_on: {etcd: {condition: service_healthy}}
+    healthcheck: &pg-health
+      test: [CMD-SHELL, 'psql -U shop -d postgres -At -c "SELECT 1" >/dev/null']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    pids_limit: 96
+    mem_limit: 320m
+    logging: *central-logs
+  standby:
+    profiles: !reset []
+    image: quiet-desk-patroni:local
+    entrypoint: [/bin/sh, /patroni-entrypoint.sh]
+    command: []
+    environment:
+      <<: *patroni-env
+      PGPASSWORD: !reset null
+      PGDATA: /var/lib/postgresql/data/pgdata
+      PATRONI_POSTGRESQL_DATA_DIR: /var/lib/postgresql/data/pgdata
+      PATRONI_NAME: standby
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: 172.30.92.11:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: 172.30.92.11:8008
+    volumes: !override
+      - patroni_standbydata:/var/lib/postgresql/data
+      - ./ops/defense/postgres/patroni.yml:/etc/patroni/patroni.yml:ro
+    networks:
+      coordination: {}
+    depends_on: {etcd: {condition: service_healthy}}
+    healthcheck: *pg-health
+    restart: unless-stopped
+    pids_limit: 96
+    mem_limit: 320m
+    logging: *central-logs
+  redis:
+    cgroup_parent: !reset null
+    logging: *central-logs
+  rabbit:
+    cgroup_parent: !reset null
+    logging: *central-logs
+    volumes:
+      - ./ops/defense/rabbit-plugins:/etc/rabbitmq/enabled_plugins:ro
+  api:
+    image: quiet-desk-defense:local
+    cgroup_parent: !reset null
+    logging: *central-logs
+    environment:
+      DATABASE_URL: postgresql://shop_api:${API_DB_PASSWORD:-}@postgres:5432,standby:5432/shop?target_session_attrs=read-write
+    healthcheck: &api-health
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2).close()"]
+      interval: 8s
+      timeout: 3s
+      retries: 12
+  api2:
+    extends: {file: compose.yml, service: api}
+    image: quiet-desk-defense:local
+    cgroup_parent: !reset null
+    logging: *central-logs
+    environment:
+      DATABASE_URL: postgresql://shop_api:${API_DB_PASSWORD:-}@postgres:5432,standby:5432/shop?target_session_attrs=read-write
+    healthcheck: *api-health
+    networks:
+      front: {ipv4_address: 172.30.91.21}
+      data: {ipv4_address: 172.30.92.21}
+      cache: {ipv4_address: 172.30.93.21}
+      events: {ipv4_address: 172.30.94.21}
+  worker:
+    image: quiet-desk-defense:local
+    cgroup_parent: !reset null
+    logging: *central-logs
+    environment:
+      WORKER_METRICS_PORT: '9101'
+      DATABASE_URL: postgresql://shop_worker:${WORKER_DB_PASSWORD:-}@postgres:5432,standby:5432/shop?target_session_attrs=read-write
+    networks: {observe: {}}
+  web:
+    image: quiet-desk-defense-web:local
+    cgroup_parent: !reset null
+    logging: *central-logs
+    volumes: !reset []
+    ports: !reset []
+  haproxy:
+    image: haproxy:3.2-alpine
+    depends_on: [api, api2, web]
+    volumes: ['./ops/defense/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro']
+    networks:
+      front: {}
+      edge: {ipv4_address: 172.30.95.11}
+      load: {ipv4_address: 172.30.96.10}
+      observe: {}
+    logging: *central-logs
+  waf:
+    image: openresty/openresty:1.27.1.2-0-alpine
+    depends_on: [haproxy]
+    command: [openresty, -c, /etc/quiet-desk/nginx.conf, -g, 'daemon off;']
+    volumes:
+      - ./ops/defense/waf:/etc/quiet-desk:ro
+      - ./secrets/defense/tls:/tls:ro
+    ports: ['127.0.0.1:18443:8443']
+    networks:
+      edge: {ipv4_address: 172.30.95.10}
+      observe: {}
+    logging: *central-logs
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command: ['--config.file=/etc/prometheus/prometheus.yml', '--storage.tsdb.path=/prometheus', '--storage.tsdb.retention.time=7d', '--storage.tsdb.retention.size=512MB']
+    volumes:
+      - ./ops/defense/monitoring:/etc/prometheus:ro
+      - prometheusdata:/prometheus
+    ports: ['127.0.0.1:19090:9090']
+    networks: [observe, front, events, coordination]
+    logging: *central-logs
+  grafana:
+    image: grafana/grafana:12.1.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+    volumes:
+      - ./ops/defense/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/defense/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ['127.0.0.1:13000:3000']
+    networks: [observe]
+    logging: *central-logs
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    environment:
+      DATA_SOURCE_URI: postgres:5432/shop?sslmode=disable
+      DATA_SOURCE_USER: shop_monitor
+      DATA_SOURCE_PASS: ${METRICS_DB_PASSWORD:-}
+    networks: [observe, data]
+    logging: *central-logs
+  standby-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    environment:
+      DATA_SOURCE_URI: standby:5432/shop?sslmode=disable
+      DATA_SOURCE_USER: shop_monitor
+      DATA_SOURCE_PASS: ${METRICS_DB_PASSWORD:-}
+    networks: [observe, data]
+    logging: *central-logs
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.76.0
+    environment: {REDIS_ADDR: 'redis://redis:6379'}
+    networks: [observe, cache]
+    logging: *central-logs
+  nginx-exporter:
+    image: nginx/nginx-prometheus-exporter:1.4.2
+    command: ['--nginx.scrape-uri=http://web:8082/stub_status']
+    networks: [front, observe]
+    logging: *central-logs
+  waf-exporter:
+    image: nginx/nginx-prometheus-exporter:1.4.2
+    command: ['--nginx.scrape-uri=http://waf:8082/stub_status']
+    networks: [observe]
+    logging: *central-logs
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    command: [--path.procfs=/host/proc, --path.sysfs=/host/sys, --collector.filesystem.mount-points-exclude=^/(proc|sys|dev|host)($|/)]
+    volumes: [/proc:/host/proc:ro, /sys:/host/sys:ro]
+    networks: [observe]
+    logging: *central-logs
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.16
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: 'false'
+      xpack.ml.enabled: 'false'
+      node.store.allow_mmap: 'false'
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes: [elasticdata:/usr/share/elasticsearch/data]
+    networks: [logs]
+    mem_limit: 1152m
+    healthcheck:
+      test: [CMD-SHELL, 'curl -fsS http://localhost:9200/_cluster/health?wait_for_status=yellow']
+      interval: 5s
+      timeout: 4s
+      retries: 30
+    logging: *central-logs
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.19.16
+    environment:
+      LS_JAVA_OPTS: -Xms256m -Xmx320m -XX:ActiveProcessorCount=2 -XX:MaxDirectMemorySize=128m -XX:+UseSerialGC
+      PIPELINE_WORKERS: '1'
+      PIPELINE_BATCH_SIZE: '50'
+      XPACK_MONITORING_ENABLED: 'false'
+    depends_on: {elasticsearch: {condition: service_healthy}}
+    volumes:
+      - ./ops/defense/elk/pipeline.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+      - logstashdata:/usr/share/logstash/data
+    ports: ['127.0.0.1:12201:12201/udp']
+    networks: [logs]
+    mem_limit: 1152m
+    restart: unless-stopped
+    logging: *central-logs
+    healthcheck:
+      test: [CMD-SHELL, 'curl -fsS http://localhost:9600/_node/stats/pipelines/main | grep -q "\"gelf\""']
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.19.16
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+      NODE_OPTIONS: --max-old-space-size=640
+      TELEMETRY_OPTIN: 'false'
+    depends_on: {elasticsearch: {condition: service_healthy}}
+    ports: ['127.0.0.1:15601:5601']
+    volumes: [kibanadata:/usr/share/kibana/data]
+    networks: [logs]
+    mem_limit: 1152m
+    logging: *central-logs
+  security-events:
+    image: python:3.12-slim
+    command: [python, -u, /app/security_events.py]
+    volumes:
+      - ./ops/defense/elk:/app:ro
+    networks: [logs, observe]
+    logging: *central-logs
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command: ['--config.file=/etc/alertmanager/alertmanager.yml', '--storage.path=/alertmanager']
+    volumes:
+      - ./ops/defense/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertdata:/alertmanager
+    ports: ['127.0.0.1:19093:9093']
+    networks: [observe]
+    logging: *central-logs
+  k6:
+    profiles: [check]
+    image: grafana/k6:1.2.3
+    volumes: ['./tests/defense-load.js:/tests/load.js:ro']
+    networks: [load]
+
+networks:
+  coordination: {internal: true}
+  edge: {ipam: {config: [{subnet: 172.30.95.0/24}]}}
+  load: {internal: true, ipam: {config: [{subnet: 172.30.96.0/24}]}}
+  observe: {}
+  logs: {}
+
+volumes:
+  etcddata:
+  pgdata:
+    name: ${DEFENSE_PG_VOLUME:-quiet-desk-defense_pgdata}
+  patroni_standbydata:
+  documents: !override {}
+  prometheusdata:
+  grafanadata:
+  elasticdata:
+  logstashdata:
+  kibanadata:
+  alertdata:

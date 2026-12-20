@@ -1,28 +1,32 @@
 """Verify running components, CRUD, cache and consumed order events."""
 import datetime
 import json
-import pathlib
+import os
 import secrets
 import subprocess
 import sys
 import time
 import uuid
 
-from acceptance import Client
+from acceptance import Client, ENV_FILE, ROOT
 
-ROOT = pathlib.Path('/opt/quiet-desk')
-D = [str(ROOT / 'docker'), 'compose']
+D = [os.environ.get('QUIET_DESK_DOCKER', str(ROOT / 'docker')), 'compose']
+EVIDENCE = 'defense-' if os.environ.get('COMPOSE_PROJECT_NAME') == 'quiet-desk-defense' else ''
+if EVIDENCE:
+    sys.path.insert(0, str(ROOT / 'ops'))
+    from defense.db import primary_service
 
 
 def sql(query):
-    return subprocess.check_output(D + ['exec', '-T', 'postgres', 'psql', '-U', 'shop', '-d', 'shop', '-At', '-c', query], cwd=ROOT, text=True).strip()
+    service = primary_service(D) if EVIDENCE else 'postgres'
+    return subprocess.check_output(D + ['exec', '-T', service, 'psql', '-U', 'shop', '-d', 'shop', '-At', '-c', query], cwd=ROOT, text=True).strip()
 
 
 def run():
     result = {'checked_at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'checks': {}}
     checks = result['checks']
     c, admin = Client(), Client()
-    cfg = dict(l.split('=', 1) for l in (ROOT / '.env').read_text().splitlines() if '=' in l)
+    cfg = dict(l.split('=', 1) for l in ENV_FILE.read_text().splitlines() if '=' in l)
     services = subprocess.check_output(D + ['ps', '--format', 'json'], cwd=ROOT, text=True)
     rows = [json.loads(line) for line in services.splitlines() if line.strip()]
     checks['2.1_hello_world'] = c.call('GET', '/hello')[0]['message'] == 'hello-world'
@@ -80,7 +84,7 @@ def run():
         if oid:
             subprocess.run(D + ['exec', '-T', 'worker', 'python', '-c', f"from pathlib import Path;Path('/documents/{oid}.pdf').unlink(missing_ok=True)"], cwd=ROOT, check=True)
         result['test_data_removed'] = True
-        (ROOT / 'evidence/course-components.json').write_text(json.dumps(result, ensure_ascii=False, indent=2))
+        (ROOT / 'evidence' / (EVIDENCE + 'course-components.json')).write_text(json.dumps(result, ensure_ascii=False, indent=2))
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

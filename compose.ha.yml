@@ -10,7 +10,7 @@ services:
   mem_limit: 160m
   cpus: 0.18
   pids_limit: 48
-  cgroup_parent: course.slice
+  cgroup_parent: ${QUIET_DESK_CGROUP_PARENT-course.slice}
  rabbit2:
   profiles: [ha]
   image: rabbitmq:4.1-alpine
@@ -23,7 +23,7 @@ services:
   mem_limit: 256m
   cpus: 0.18
   pids_limit: 96
-  cgroup_parent: course.slice
+  cgroup_parent: ${QUIET_DESK_CGROUP_PARENT-course.slice}
  rabbit3:
   profiles: [ha]
   image: rabbitmq:4.1-alpine
@@ -36,7 +36,7 @@ services:
   mem_limit: 256m
   cpus: 0.18
   pids_limit: 96
-  cgroup_parent: course.slice
+  cgroup_parent: ${QUIET_DESK_CGROUP_PARENT-course.slice}
 volumes:
  standbydata:
  rabbit2data:
