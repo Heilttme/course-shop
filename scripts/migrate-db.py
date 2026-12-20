@@ -87,6 +87,15 @@ def migrate():
         run('exec','-T','postgres','pg_restore','-U','shop','-d','shop','--exit-on-error',stdin=f)
     assert output('exec','-T','postgres','psql','-U','shop','-d','shop','-At','-c','SELECT count(*) FROM orders')==count
     run('up','-d','--no-deps','standby')
+    # Avoid a prolonged spread checkpoint under the VPS I/O cap.
+    for _ in range(25):
+        phase = output('exec','-T','postgres','psql','-U','shop','-d','postgres','-At','-c','SELECT phase FROM pg_stat_progress_basebackup LIMIT 1')
+        if phase == 'waiting for checkpoint to finish':
+            run('exec','-T','postgres','psql','-U','shop','-d','postgres','-c','CHECKPOINT')
+            break
+        if phase:
+            break
+        time.sleep(2)
     wait_sql('standby')
     run('up','-d','database-init')
     run('wait','database-init')

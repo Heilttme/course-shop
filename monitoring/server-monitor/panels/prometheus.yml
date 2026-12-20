@@ -35,3 +35,6 @@ scrape_configs:
     static_configs: [{targets: ['etcd:2379']}]
   - job_name: node
     static_configs: [{targets: ['node-exporter:9100']}]
+  - job_name: shop-probes
+    scrape_timeout: 8s
+    static_configs: [{targets: ['172.30.100.1:19108']}]

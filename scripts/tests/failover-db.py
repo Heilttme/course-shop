@@ -76,8 +76,9 @@ def run():
     wait(lambda: synchronous_replica(primary, replica))
     apps = snapshot_apps()
     client = Client()
-    client.call('POST', '/auth/register', {
-        'email': 'ha-' + secrets.token_hex(8) + '@example.test',
+    email = 'qa-ha-' + secrets.token_hex(8) + '@example.test'
+    user, _ = client.call('POST', '/auth/register', {
+        'email': email,
         'name': 'Проверка автоматического переключения',
         'password': secrets.token_urlsafe(24),
     }, 201)
@@ -124,8 +125,12 @@ def run():
     assert primary_service(COMPOSE) == replica
     assert sql(primary, 'SELECT pg_is_in_recovery()') == 't'
     wait(lambda: sql(primary, f"SELECT count(*) FROM orders WHERE id='{after}'") == '1')
-    report.update(former_primary_rejoined_as_standby=True, post_failover_order_replicated=True,
+    report.update(test_order_ids=[before, after], former_primary_rejoined_as_standby=True, post_failover_order_replicated=True,
                   completed_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
+    uid = int(user['id'])
+    sql(replica, f"BEGIN; DELETE FROM outbox WHERE order_id IN (SELECT id FROM orders WHERE user_id={uid}); DELETE FROM orders WHERE user_id={uid}; DELETE FROM users WHERE id={uid} AND email='{email}'; COMMIT;")
+    subprocess.check_call([*COMPOSE,'exec','-T','worker','python','-c',f"from pathlib import Path; Path('/documents/{before}.pdf').unlink(missing_ok=True); Path('/documents/{after}.pdf').unlink(missing_ok=True)"])
+    report['test_data_removed'] = True
     (ROOT / 'evidence/database-auto-failover.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2))
 

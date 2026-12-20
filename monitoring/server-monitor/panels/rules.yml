@@ -13,3 +13,27 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: Время ответа API для 95-го процентиля превышает секунду
+      - alert: ShopServiceUnavailable
+        expr: quiet_service_up == 0
+        for: 45s
+        labels: {severity: critical}
+        annotations:
+          summary: 'Нет ответа от {{ $labels.service }}'
+      - alert: ShopScrapeFailed
+        expr: up{job!="api"} == 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Нет метрик {{ $labels.job }} на {{ $labels.instance }}'
+      - alert: ShopMemoryLow
+        expr: quiet_host_available_bytes < 900 * 1024 * 1024
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Серверу доступно менее 900 МиБ памяти'
+      - alert: ShopApiServerErrors
+        expr: sum(increase(shop_http_requests_total{status=~"5.."}[2m])) > 0
+        for: 15s
+        labels: {severity: critical}
+        annotations:
+          summary: 'API вернул HTTP 5xx за последние две минуты'

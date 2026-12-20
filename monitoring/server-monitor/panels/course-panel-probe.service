@@ -1,0 +1,21 @@
+[Unit]
+Description=Shop monitoring health metrics
+After=course-docker.service
+PartOf=course-docker.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/quiet-desk/probe.py
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+CPUQuota=5%
+MemoryMax=48M
+Slice=course.slice
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
