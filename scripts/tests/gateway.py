@@ -3,12 +3,12 @@ import json
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-BASE = 'https://15073.koara.live/shop/api'
+BASE = 'http://127.0.0.1:18080/api'
 
 
 def http(path, method='GET', data=None, headers=None):
     try:
-        return urlopen(Request(BASE + path, data=data, method=method, headers=headers or {}), timeout=10).status
+        return urlopen(Request(BASE + path, data=data, method=method, headers={'X-Real-IP':'192.0.2.181', **(headers or {})}), timeout=10).status
     except HTTPError as exc:
         return exc.code
 
