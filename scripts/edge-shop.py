@@ -71,7 +71,8 @@ for panel, port in [('grafana', 13000), ('prometheus', 19090), ('alertmanager', 
         proxy_set_header Cookie "";
         proxy_set_header Authorization "";
         proxy_set_header X-WEBAUTH-USER "";
-        proxy_set_header Connection "";
+        proxy_set_header Upgrade $quiet_monitor_upgrade;
+        proxy_set_header Connection $quiet_monitor_connection;
         proxy_hide_header Set-Cookie;
         proxy_hide_header Cache-Control;
         add_header Cache-Control "private, no-store" always;
@@ -84,7 +85,15 @@ for panel, port in [('grafana', 13000), ('prometheus', 19090), ('alertmanager', 
         client_max_body_size 2m;
     }
 '''.replace('PATH', path).replace('PORTUPSTREAM', str(port) + upstream)
-ZONE_CONFIG = '''limit_req_zone $binary_remote_addr zone=quiet_desk:1m rate=5r/s;
+ZONE_CONFIG = '''map $http_upgrade $quiet_monitor_upgrade {
+    default "";
+    ~*^websocket$ websocket;
+}
+map $quiet_monitor_upgrade $quiet_monitor_connection {
+    default "";
+    websocket upgrade;
+}
+limit_req_zone $binary_remote_addr zone=quiet_desk:1m rate=5r/s;
 limit_conn_zone $binary_remote_addr zone=quiet_desk_connections:1m;
 limit_req_zone $binary_remote_addr zone=quiet_desk_static:1m rate=20r/s;
 limit_conn_zone $binary_remote_addr zone=quiet_desk_static_connections:1m;

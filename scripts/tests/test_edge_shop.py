@@ -21,6 +21,17 @@ class EdgeShopTest(unittest.TestCase):
         self.assertIn('zone=quiet_desk_static burst=40', result)
         self.assertEqual(edge.without_shop_routes(result), edge.without_shop_routes(source))
 
+    def test_monitoring_routes_require_shop_admin(self):
+        result = edge.configured_source('server {\n' + LEGACY + ARCHIVE + '}\n')
+        check = result.split('location = /shop/_monitor_auth {')[1].split('}')[0]
+        self.assertIn('internal;', check)
+        self.assertIn('/api/admin/users?', check)
+        for panel in ('grafana', 'prometheus', 'alertmanager', 'kibana'):
+            route = result.split(f'location ^~ /shop/monitor/{panel}/ {{')[1].split('\n    }')[0]
+            self.assertIn('auth_request /shop/_monitor_auth;', route)
+            self.assertIn('proxy_set_header Cookie "";', route)
+            self.assertIn('proxy_hide_header Set-Cookie;', route)
+
     def test_repeated_configuration_is_identical(self):
         first = edge.configured_source('server {\n' + LEGACY + ARCHIVE + '}\n')
         self.assertEqual(edge.configured_source(first), first)

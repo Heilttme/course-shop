@@ -41,20 +41,36 @@ web, api, worker, postgres, redis и rabbit через локальный сок
 ./switch elk
 ```
 
-Доступ к панелям — через SSH с пробросом на локальный компьютер.
-Пароли администраторов хранятся на сервере в закрытом `monitor.env`.
-Для Splunk используются уже принятые владельцем условия. Не добавляйте
-файлы с паролями или токенами в репозиторий.
+## Панели администратора
+
+Войдите на [сайт магазина](https://15073.koara.live/shop/) с ролью
+`admin`. На рабочем столе администратора открываются четыре панели.
+
+| Панель | Что смотреть |
+|---|---|
+| [Grafana](https://15073.koara.live/shop/monitor/grafana/d/quiet-desk/tihij-stol) | Доступность, частота запросов и задержка API |
+| [Kibana](https://15073.koara.live/shop/monitor/kibana/app/discover) | Discover, представление `quiet-shop-*`, фильтр `component:alerts` |
+| [Prometheus](https://15073.koara.live/shop/monitor/prometheus/query) | Метрики, например `up` |
+| [Alertmanager](https://15073.koara.live/shop/monitor/alertmanager/) | Активные уведомления Prometheus об API |
+
+Nginx проверяет роль через внутренний запрос к маршруту администратора
+магазина. Сессия магазина не передаётся приложениям мониторинга.
+Гостя Nginx направляет в магазин, покупатель получает 403. В Grafana
+открывается режим просмотра. Порты опубликованы только на 127.0.0.1.
+При переключении на Splunk или Graylog Kibana останавливается.
+Для этих двух систем остаётся отдельный доступ через SSH на серверные
+порты 18000 и 19000 соответственно.
+
+Grafana, Prometheus и Alertmanager запускаются независимо от `./switch`.
+В каталоге `/opt/quiet-desk/monitoring` используется отдельный проект.
+В `monitor.env` задайте случайный `PANEL_PASSWORD` для внутренней учётной
+записи Grafana. Для новой установки нужен работающий магазин с сетью
+`quiet-desk_front` и обновлённые маршруты из `scripts/edge-shop.py`.
 
 ```sh
-ssh -N -L 18000:127.0.0.1:18000 -L 19000:127.0.0.1:19000 -L 15601:127.0.0.1:15601 root@15073.koara.live
+../docker compose --env-file monitor.env -f panels/compose.yml up -d
+../docker compose --env-file monitor.env -f panels/compose.yml ps
 ```
-
-| Система | Адрес | Что искать |
-|---|---|---|
-| Splunk | http://127.0.0.1:18000 | `index=main source="quiet-desk" \| stats count by host` |
-| Graylog | http://127.0.0.1:19000 | `component:alerts` |
-| Kibana | http://127.0.0.1:15601 | Discover, представление `quiet-shop-*`, фильтр `component:alerts` |
 
 Время индексации и исходная метка `observed_at` могут отличаться.
 Файл `<система>.proof.json` содержит время проверки и число записей каждого
