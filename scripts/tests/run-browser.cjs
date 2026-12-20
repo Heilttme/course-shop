@@ -12,7 +12,7 @@ const root = path.resolve(__dirname, '../..');
   const globals = { URL, console, EVIDENCE_DIR: evidenceDir };
   if (process.env.SHOP_TEST_ADMIN_FILE) globals.TEST_ADMIN = JSON.parse(fs.readFileSync(process.env.SHOP_TEST_ADMIN_FILE, 'utf8'));
   const fn = vm.runInNewContext('(' + fs.readFileSync(filename, 'utf8') + ')', globals);
-  const browser = await chromium.launch({ headless: true, channel: process.env.BROWSER_CHANNEL || 'chrome' });
+  const browser = await chromium.launch({ headless: true, channel: process.env.BROWSER_CHANNEL });
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await context.newPage();
