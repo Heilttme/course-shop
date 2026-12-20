@@ -22,7 +22,7 @@ CPUWeight=10
 IOWeight=10
 IOReadBandwidthMax=/dev/vda 8M
 IOWriteBandwidthMax=/dev/vda 4M
-MemoryHigh=2400M
+MemoryHigh=2688M
 MemoryMax=3072M
 TasksMax=768
 UNIT
